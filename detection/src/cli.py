@@ -109,6 +109,65 @@ Examples:
         help="Exclude segment text from output",
     )
     parser.add_argument(
+        "--skip-identical",
+        action="store_true",
+        help="Skip matches whose segment texts are identical after stripping punctuation (lexical duplicates)",
+    )
+    parser.add_argument(
+        "--max-matches-per-segment",
+        type=int,
+        default=0,
+        help="Keep only the top-M matches per query segment (0 = unlimited). Bounds output on repetitive corpora.",
+    )
+    parser.add_argument(
+        "--matches-per-file-pair",
+        type=int,
+        default=0,
+        help="Cap matches at top-M per (query segment, target FILE) instead of a global per-segment cap (0 = disabled). Prevents large texts in the index from crowding small-text pairs out of a segment's match list. Overrides --max-matches-per-segment when set.",
+    )
+    parser.add_argument(
+        "--min-norm-lev",
+        type=float,
+        default=0.0,
+        help="Drop matches whose normalized syllable Levenshtein is below this (0.0 = disabled). Filters near-verbatim wording, keeps paraphrases.",
+    )
+    parser.add_argument(
+        "--min-match-syl",
+        type=int,
+        default=0,
+        help="Drop matches unless BOTH sides have at least this many syllables (0 = disabled). Short segments carry too little content to verify.",
+    )
+    parser.add_argument(
+        "--min-match-syl-verse",
+        type=int,
+        default=0,
+        help="Lower syllable floor for VERSE sides (0 = use --min-match-syl for all). A 7-syllable verse line is a complete metrical foot; prose keeps the main floor.",
+    )
+    parser.add_argument(
+        "--long-min-syl",
+        type=int,
+        default=0,
+        help="Side-gate: pairs with BOTH sides >= this many syllables admitted at --long-threshold (0 = disabled).",
+    )
+    parser.add_argument(
+        "--long-threshold",
+        type=float,
+        default=0.0,
+        help="Similarity threshold for the long-segment side-gate.",
+    )
+    parser.add_argument(
+        "--verse-prose-threshold",
+        type=float,
+        default=0.0,
+        help="Side-gate: verse<->prose pairs admitted at this threshold (0 = disabled).",
+    )
+    parser.add_argument(
+        "--formulaic-max-files",
+        type=int,
+        default=0,
+        help="Drop segments whose normalized text appears in more than N distinct texts (0 = disabled). Filters formulaic phrases: homages, refrains, colophon stock.",
+    )
+    parser.add_argument(
         "--max-lines-per-file",
         type=int,
         default=0,
@@ -133,6 +192,16 @@ def main() -> int:
     config.matching.strategy = args.strategy
     config.matching.threshold = args.threshold
     config.matching.k = args.k
+    config.matching.skip_identical = args.skip_identical
+    config.matching.max_matches_per_segment = args.max_matches_per_segment
+    config.matching.matches_per_file_pair = args.matches_per_file_pair
+    config.matching.min_norm_lev = args.min_norm_lev
+    config.matching.min_match_syl = args.min_match_syl
+    config.matching.min_match_syl_verse = args.min_match_syl_verse
+    config.matching.formulaic_max_files = args.formulaic_max_files
+    config.matching.long_min_syl = args.long_min_syl
+    config.matching.long_threshold = args.long_threshold
+    config.matching.verse_prose_threshold = args.verse_prose_threshold
     config.processing.normalize_embeddings = not args.no_normalize
     config.processing.device = args.device
     config.output.format = args.format

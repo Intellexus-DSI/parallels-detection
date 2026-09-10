@@ -76,8 +76,23 @@ detection:
   format: "csv"
 ```
 
+## Post-Detection Stages (same package)
+
+Optional stages run by `run_pipeline.py` when enabled in the config; each
+reads the pairs CSV and writes a new one without dropping detection columns:
+
+| Config key | Module | What it does |
+|------------|--------|--------------|
+| `boost` | `python -m src.boost` | Recall boosters: chain-completion and multi-scale window matches |
+| `core_trim` | `python -m src.core_trim2` | Trims each pair to its aligned core via one joint Smith-Waterman line alignment with a shared-rare-syllable anchor bonus (`src.core_trim` is the legacy per-side trimmer) |
+| `regions` | `python -m src.regions` | Aggregates segment matches into passage-level region pairs |
+| `families` | `python -m src.families` | Groups matches into passage families (post-enriching output layer) |
+
+Each module documents its flags via `--help`.
+
 ## Dependencies
 
 ```bash
-pip install faiss-cpu pandas numpy tqdm
+cd detection
+pip install -e .
 ```

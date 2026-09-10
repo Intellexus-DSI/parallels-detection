@@ -41,6 +41,13 @@ class ParallelMatch:
     text_tibetan_b: Optional[str] = None  # Tibetan Unicode text
     parallel_a: Optional[str] = None  # EWTS transliteration
     parallel_b: Optional[str] = None  # EWTS transliteration
+    admitted_by: str = "threshold"  # which gate admitted this pair: threshold | long | verse | chain | window
+    # Char offsets of the segment within its source line's cleaned Tibetan
+    # text (segmentation stage Start_Index/End_Index, passed through verbatim)
+    start_index_a: Optional[int] = None
+    end_index_a: Optional[int] = None
+    start_index_b: Optional[int] = None
+    end_index_b: Optional[int] = None
 
     def to_dict(self, include_text: bool = True) -> dict:
         """Convert to dictionary for output."""
@@ -48,12 +55,17 @@ class ParallelMatch:
             "segment_a_id": self.segment_a_id,
             "segment_b_id": self.segment_b_id,
             "similarity": self.similarity,
+            "admitted_by": self.admitted_by,
             "file_id_a": self.file_id_a,
             "file_id_b": self.file_id_b,
             "source_file_id_a": self.source_file_id_a,
             "source_file_id_b": self.source_file_id_b,
             "file_id_tibetan_a": self.file_id_tibetan_a,
             "file_id_tibetan_b": self.file_id_tibetan_b,
+            "start_index_a": self.start_index_a,
+            "end_index_a": self.end_index_a,
+            "start_index_b": self.start_index_b,
+            "end_index_b": self.end_index_b,
         }
         if include_text:
             result["text_tibetan_a"] = self.text_tibetan_a

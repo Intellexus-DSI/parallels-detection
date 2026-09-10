@@ -13,12 +13,24 @@ enriching/.enriching_config_generated.yaml
 playground.ipynb
 
 # Output files (keep directories with .gitkeep)
-output/*.csv
+output/*
+!output/.gitkeep
 # output/*.json
 # output/*.parquet
 segmentation/output/
 # embedding/output/
 detection/output/
+enriching/output/
+
+# Sequence matching — generated outputs and regen corpora
+sequence-matching/output/
+sequence-matching/**/corpus_derge/
+sequence-matching/**/corpus_ab/
+sequence-matching/.pytest_cache/
+sequence-matching/data/canon/
+
+# Word lock files
+~$*
 
 # Data files
 data/*.jsonl
@@ -43,3 +55,26 @@ data/05_clean_data/
 
 # Submodule (tracked separately)
 # detect_and_convert/ is a submodule, don't ignore it
+
+# Sequence matching — user run dirs and local input/corpus data
+sequence-matching/user_byangchub_run/
+sequence-matching/input/*
+!sequence-matching/input/.gitkeep
+sequence-matching/corpus/*
+!sequence-matching/corpus/.gitkeep
+
+# Local experiment/run configs — commit curated configs explicitly
+sequence-matching/*.yaml
+!sequence-matching/config.yaml
+sequence-matching/run_kangyur_tengyur_all.sh
+sequence-matching/scripts/prepare_kangyur_tengyur_all.py
+
+# Gold/scholar label data — keep out of the repo
+gold_labeling_sheet.xlsx
+scripts/data/
+
+# Local working notes and deliverables
+textual_semantic_filtering.pptx
+jamdpal_sequence_matching_report.txt
+sequence-matching/corpus_split_analysis*
+sequence-matching/corpus_volume_map.*

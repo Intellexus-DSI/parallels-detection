@@ -118,6 +118,18 @@ class FAISSIndex:
         if self.normalize:
             queries = self._normalize(queries)
 
+        # Clamp k: never deeper than the index, and FAISS GPU k-selection is
+        # hardware-limited to 2048 (validateKSelect raises above it)
+        requested_k = k
+        k = min(k, self.ntotal)
+        if self.device == "cuda":
+            k = min(k, 2048)
+        if k < requested_k:
+            logger.warning(
+                f"search k reduced from {requested_k} to {k} "
+                f"(ntotal={self.ntotal}, device={self.device})"
+            )
+
         similarities, indices = self.index.search(queries, k)
         return similarities, indices
 

@@ -49,6 +49,18 @@ class OutputWriter:
         # Ensure output directory exists
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # In chunked mode, remove leftovers from any previous run: a shorter
+        # re-run must not leave surplus stale chunks (or a stale un-suffixed
+        # base) for the downstream chunk-combining glob to merge.
+        if self.max_lines_per_file > 0:
+            import re as _re
+            stem, suffix = self.output_path.stem, self.output_path.suffix
+            for p in self.output_path.parent.glob(f"{stem}_*{suffix}"):
+                if _re.fullmatch(r"\d+", p.stem[len(stem) + 1:]):
+                    p.unlink()
+            if self.output_path.exists():
+                self.output_path.unlink()
+
     def _get_chunk_path(self, chunk_index: int) -> Path:
         """Get the path for a specific chunk file."""
         stem = self.output_path.stem

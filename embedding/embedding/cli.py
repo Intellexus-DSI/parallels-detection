@@ -100,9 +100,9 @@ Examples:
     )
 
     parser.add_argument(
-        '--dual-layer',
-        action='store_true',
-        help='Extract dual (lexical + semantic) embeddings for textual vs semantic parallel classification'
+        '--text-column',
+        type=str,
+        help='Segments CSV column to embed (overrides config)'
     )
 
     parser.add_argument(
@@ -159,8 +159,8 @@ Examples:
     if parsed_args.mode:
         config.output.mode = parsed_args.mode
 
-    if parsed_args.dual_layer:
-        config.embedding.dual_layer = True
+    if parsed_args.text_column:
+        config.input.text_column = parsed_args.text_column
 
     if parsed_args.quiet:
         config.embedding.show_progress = False

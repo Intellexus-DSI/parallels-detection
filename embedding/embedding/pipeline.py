@@ -1,8 +1,6 @@
 """
 Main pipeline for generating embeddings from segmented text.
 
-Supports dual-layer mode: extract lexical (early layers) and semantic (late layers)
-embeddings separately to improve textual vs semantic parallel classification.
 """
 
 import json
@@ -120,92 +118,33 @@ class EmbeddingPipeline:
                 f"Text column '{text_col}' not found in segments. "
                 f"Available columns: {available_cols}"
             )
-        
+
+        # Fail fast for per_line mode: missing line/order data would otherwise
+        # only surface at save time, after the full embedding pass
+        if self.config.output.mode == "per_line":
+            required_cols = ['Source_Line_Number', 'Sentence_Order']
+            missing_cols = [c for c in required_cols if c not in self.segments_df.columns]
+            if missing_cols:
+                raise ValueError(
+                    f"per_line mode requires columns {missing_cols}, "
+                    f"not found in any input CSV in {segments_dir}"
+                )
+            nan_mask = self.segments_df[required_cols].isna().any(axis=1)
+            if nan_mask.any():
+                bad_files = sorted(self.segments_df.loc[nan_mask, 'Source_File'].unique())
+                raise ValueError(
+                    f"per_line mode requires non-null {required_cols} in every row; "
+                    f"missing values in source file(s): {', '.join(map(str, bad_files))}"
+                )
+
         return self.segments_df
     
-    def _mean_pool(
-        self, hidden_states: torch.Tensor, attention_mask: torch.Tensor
-    ) -> torch.Tensor:
-        """Mean pool over token dimension, masking padding."""
-        mask = attention_mask.unsqueeze(-1).expand(hidden_states.size()).float()
-        sum_states = torch.sum(hidden_states * mask, dim=1)
-        sum_mask = mask.sum(dim=1).clamp(min=1e-9)
-        return sum_states / sum_mask
-
-    def _generate_dual_layer_embeddings(self, texts: List[str]) -> np.ndarray:
-        """
-        Generate lexical + semantic embeddings using layer-specific extraction.
-        Returns concatenated array [lexical | semantic] of shape (N, 2*dim).
-        """
-        # Get the underlying transformer (SentenceTransformer typically has it at [1])
-        auto_model = None
-        for i in range(len(self.model)):
-            mod = self.model[i]
-            if hasattr(mod, "auto_model"):
-                auto_model = mod.auto_model
-                break
-        if auto_model is None:
-            raise RuntimeError(
-                "Could not find underlying transformer. dual_layer requires a SentenceTransformer with an auto_model."
-            )
-
-        tokenizer = self.model.tokenizer
-        device = next(auto_model.parameters()).device
-        dim = auto_model.config.hidden_size
-        lexical_layers = self.config.embedding.lexical_layers
-        semantic_layers = self.config.embedding.semantic_layers
-
-        all_lexical = []
-        all_semantic = []
-        batch_size = self.config.embedding.batch_size
-
-        for start in tqdm(
-            range(0, len(texts), batch_size),
-            desc="Dual-layer embeddings",
-            disable=not self.config.embedding.show_progress,
-        ):
-            batch_texts = texts[start : start + batch_size]
-            encoded = tokenizer(
-                batch_texts,
-                padding=True,
-                truncation=True,
-                max_length=self.config.embedding.max_length,
-                return_tensors="pt",
-            )
-            encoded = {k: v.to(device) for k, v in encoded.items()}
-
-            with torch.no_grad():
-                outputs = auto_model(**encoded, output_hidden_states=True)
-            hidden_states = outputs.hidden_states  # tuple of (batch, seq, dim)
-
-            # Lexical: mean of specified early layers, then mean pool over tokens
-            lex_hidden = torch.stack([hidden_states[li] for li in lexical_layers]).mean(dim=0)
-            lexical = self._mean_pool(lex_hidden, encoded["attention_mask"])
-
-            # Semantic: mean of specified late layers, then mean pool over tokens
-            sem_hidden = torch.stack([hidden_states[li] for li in semantic_layers]).mean(dim=0)
-            semantic = self._mean_pool(sem_hidden, encoded["attention_mask"])
-
-            if self.config.embedding.normalize:
-                lexical = torch.nn.functional.normalize(lexical, p=2, dim=1)
-                semantic = torch.nn.functional.normalize(semantic, p=2, dim=1)
-
-            all_lexical.append(lexical.cpu().numpy())
-            all_semantic.append(semantic.cpu().numpy())
-
-        lexical_arr = np.vstack(all_lexical)
-        semantic_arr = np.vstack(all_semantic)
-        # Concatenate [lexical | semantic] for storage; detection will use semantic half
-        return np.concatenate([lexical_arr, semantic_arr], axis=1).astype(np.float32)
-
     def generate_embeddings(self) -> np.ndarray:
         """
         Generate embeddings for all segments.
-        
+
         Returns:
-            Numpy array of embeddings.
-            If dual_layer: (num_segments, 2*embedding_dim) = [lexical | semantic].
-            Else: (num_segments, embedding_dim).
+            Numpy array of embeddings, shape (num_segments, embedding_dim).
         """
         if self.model is None:
             self.load_model()
@@ -217,17 +156,13 @@ class EmbeddingPipeline:
         text_col = self.config.input.text_column
         texts = self.segments_df[text_col].fillna("").astype(str).tolist()
 
-        if getattr(self.config.embedding, "dual_layer", False):
-            print("Using dual-layer mode (lexical + semantic)")
-            self.embeddings = self._generate_dual_layer_embeddings(texts)
-        else:
-            self.embeddings = self.model.encode(
-                texts,
-                batch_size=self.config.embedding.batch_size,
-                show_progress_bar=self.config.embedding.show_progress,
-                normalize_embeddings=self.config.embedding.normalize,
-                convert_to_numpy=True,
-            )
+        self.embeddings = self.model.encode(
+            texts,
+            batch_size=self.config.embedding.batch_size,
+            show_progress_bar=self.config.embedding.show_progress,
+            normalize_embeddings=self.config.embedding.normalize,
+            convert_to_numpy=True,
+        )
 
         print(f"Generated embeddings: {self.embeddings.shape}")
         return self.embeddings
@@ -264,11 +199,8 @@ class EmbeddingPipeline:
         
         self.segments_df.to_csv(segments_path, index=False)
         
-        # Save metadata (embedding_dimension = semantic dim for FAISS; dual_layer halves stored dim)
+        # Save metadata
         emb_dim = self.embeddings.shape[1]
-        dual_layer = getattr(self.config.embedding, "dual_layer", False)
-        if dual_layer:
-            emb_dim = emb_dim // 2
         metadata = EmbeddingMetadata(
             model_name=self.config.embedding.model_name,
             num_segments=len(self.segments_df),
@@ -276,7 +208,6 @@ class EmbeddingPipeline:
             normalized=self.config.embedding.normalize,
             created_at=datetime.now().isoformat(),
             config=self.config.model_dump(),
-            dual_layer=dual_layer,
         )
         
         metadata_path = output_dir / self.config.output.metadata_file
@@ -331,9 +262,6 @@ class EmbeddingPipeline:
         
         # Save overall metadata
         emb_dim = self.embeddings.shape[1]
-        dual_layer = getattr(self.config.embedding, "dual_layer", False)
-        if dual_layer:
-            emb_dim = emb_dim // 2
         metadata = EmbeddingMetadata(
             model_name=self.config.embedding.model_name,
             num_segments=total_segments,
@@ -341,7 +269,6 @@ class EmbeddingPipeline:
             normalized=self.config.embedding.normalize,
             created_at=datetime.now().isoformat(),
             config=self.config.model_dump(),
-            dual_layer=dual_layer,
         )
 
         # Add per-file information
@@ -371,7 +298,17 @@ class EmbeddingPipeline:
         # Check if Source_Line_Number column exists
         if 'Source_Line_Number' not in self.segments_df.columns:
             raise ValueError("Source_Line_Number column not found in segments data. Cannot use per_line mode.")
-        
+
+        # Line numbers restart at 1 in every source CSV, so mixing sources
+        # would merge unrelated texts into the same line files
+        if 'Source_File' in self.segments_df.columns and self.segments_df['Source_File'].nunique() > 1:
+            raise ValueError(
+                "per_line mode requires a single source CSV — Source_Line_Number is not "
+                "unique across files; concatenate inputs before segmentation "
+                "(see pipeline_config.yaml derge-both.jsonl note)"
+            )
+
+
         # Get unique source line numbers
         unique_lines = self.segments_df['Source_Line_Number'].unique()
         unique_lines = sorted(unique_lines)  # Ensure sorted order
@@ -419,9 +356,6 @@ class EmbeddingPipeline:
 
         # Save overall metadata
         emb_dim = self.embeddings.shape[1]
-        dual_layer = getattr(self.config.embedding, "dual_layer", False)
-        if dual_layer:
-            emb_dim = emb_dim // 2
         metadata = EmbeddingMetadata(
             model_name=self.config.embedding.model_name,
             num_segments=total_segments,
@@ -429,7 +363,6 @@ class EmbeddingPipeline:
             normalized=self.config.embedding.normalize,
             created_at=datetime.now().isoformat(),
             config=self.config.model_dump(),
-            dual_layer=dual_layer,
         )
         
         # Add per-line information
@@ -466,11 +399,12 @@ class EmbeddingPipeline:
         print("EMBEDDING PIPELINE - Embedding Generation")
         print("="*60)
         
-        # Check if outputs already exist
+        # Check if outputs already exist (combined mode only: the per_file and
+        # per_line stores have no single output pair to load and return)
         embeddings_path = self.config.output.output_dir / self.config.output.embeddings_file
         segments_path = self.config.output.output_dir / self.config.output.segments_file
-        
-        if self.config.processing.skip_existing:
+
+        if self.config.processing.skip_existing and self.config.output.mode == "combined":
             if embeddings_path.exists() and segments_path.exists():
                 print(f"\nOutputs already exist. Loading existing embeddings...")
                 self.embeddings = np.load(embeddings_path)

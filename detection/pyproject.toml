@@ -7,7 +7,7 @@ name = "parallels"
 version = "0.1.0"
 description = "Find parallel text segments across a corpus using FAISS"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "faiss-cpu>=1.7.0",
     "numpy>=1.21.0",
@@ -16,6 +16,8 @@ dependencies = [
     "pyyaml>=6.0",
     "tqdm>=4.60.0",
     "openpyxl>=3.0.0",
+    "torch>=2.0.0",                    # boost / core_trim stages
+    "sentence-transformers>=2.2.0",    # boost / core_trim stages
 ]
 
 [project.optional-dependencies]
@@ -24,8 +26,8 @@ dev = [
 ]
 
 [project.scripts]
-parallels = "parallels.cli:main"
+parallels = "src.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["parallels*"]
+include = ["src*"]

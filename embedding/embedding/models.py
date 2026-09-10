@@ -21,36 +21,14 @@ class InputConfig(BaseModel):
         default="Segment_ID",
         description="Column name for unique segment identifiers"
     )
-    
-    @field_validator('segments_dir')
-    @classmethod
-    def validate_segments_dir(cls, v: Path) -> Path:
-        """Ensure segments directory exists."""
-        if not v.exists():
-            raise ValueError(f"Segments directory does not exist: {v}")
-        if not v.is_dir():
-            raise ValueError(f"Segments path is not a directory: {v}")
-        return v
 
 
 class EmbeddingConfig(BaseModel):
     """Configuration for embedding model and generation."""
     
     model_name: str = Field(
-        default="Intellexus/Bi-Tib-mbert-v2",
+        default="Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2",
         description="HuggingFace model name for embeddings"
-    )
-    dual_layer: bool = Field(
-        default=False,
-        description="Extract dual (lexical + semantic) embeddings. Lexical from early layers, semantic from late layers."
-    )
-    lexical_layers: List[int] = Field(
-        default=[2, 3],
-        description="Layer indices for lexical embedding (0=embeddings, 1-12=transformer). Early layers capture surface form."
-    )
-    semantic_layers: List[int] = Field(
-        default=[10, 11],
-        description="Layer indices for semantic embedding. Late layers capture meaning."
     )
     batch_size: int = Field(
         default=32,
@@ -83,7 +61,7 @@ class OutputConfig(BaseModel):
         description="Directory for output files"
     )
     mode: Literal["combined", "per_file", "per_line"] = Field(
-        default="per_file",
+        default="per_line",
         description="Output mode: 'combined' for one file, 'per_file' for separate files per source, 'per_line' for separate files per Source_Line_Number"
     )
     embeddings_file: str = Field(
@@ -170,9 +148,8 @@ class EmbeddingMetadata(BaseModel):
 
     model_name: str
     num_segments: int
-    embedding_dimension: int  # For FAISS: semantic dim (768). When dual_layer, stored array has 2x this.
+    embedding_dimension: int  # For FAISS (768)
     normalized: bool
     created_at: str
     config: dict
-    dual_layer: bool = False  # True if embeddings are [lexical | semantic] concatenated
 

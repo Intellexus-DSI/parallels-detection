@@ -9,10 +9,7 @@ segmentation:
   min_words: 5
   max_words: 15
   use_overlapping: false
-  overlap_max_atoms: 8  
-  overlap_min_chars: 8
-  overlap_max_chars: 350
-  max_spans_per_line: 300
+  overlap_max_atoms: 8
   remove_spaces: true             # Remove all spaces from Tibetan text
   workers: 24                      # Parallel workers
 
@@ -20,18 +17,17 @@ segmentation:
 embedding:
   input_dir: "segmentation/output/exclusive/Full_Files"
   output_dir: "embedding/output"
-  model: "Intellexus/Bi-Tib-mbert-v2"
+  model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
   batch_size: 32
   device: "auto"
   mode: "per_line"
-  text_column: "Segmented_Text"
-  dual_layer: true              # Extract lexical + semantic embeddings for textual vs semantic separation
+  text_column: "Segmented_Text_EWTS"
 
-# Stage 3: Detectionי
+# Stage 3: Detection
 detection:
   data_dir: "embedding/output/embeddings_by_line"
   output_path: "detection/output/parallels.csv"
-  threshold: 0.90
+  threshold: 0.85                   # Dharma-v2 scale (random-pair p99 ~0.64; do not lower globally)
   batch_size: 1000
   strategy: "threshold"
   format: "csv"
@@ -44,7 +40,7 @@ enriching:
     path: "detection/output/parallels.csv"
     format: "csv"
   output:
-    path: "parallels_enriched.csv"
+    path: "enriching/output/parallels_enriched.csv"
     format: "csv"
     max_lines_per_file: 0           # 0 = unlimited, single file
     encoding: "utf-16-le"           # CSV encoding (not utf-8)
@@ -52,15 +48,33 @@ enriching:
     - name: "wylie_levenshtein"
       enabled: true
       params: {}
-    - name: "mapping_type"
+    - name: "template"        # stock-frame detector: shared high-DF frame, swapped content
+      enabled: true           # must run BEFORE mapping_type (is_template feeds the textual rule)
+      params:
+        min_df: 8
+        min_coverage: 0.55
+    - name: "mapping_type"    # calibrated 2026-07-14 on 100 judged audit pairs
       enabled: true
       params:
-        embeddings_dir: "embedding/output/embeddings_by_line"
-        overlap_textual: 0.40
-        overlap_semantic: 0.25
-        norm_lev_textual: 0.25
-        norm_lev_semantic: 0.40
-        bigram_textual: 0.25
-        bigram_semantic: 0.15
-        sim_lexical_textual: 0.85
-        sim_lexical_semantic: 0.55
+        overlap_textual: 0.55
+        overlap_semantic: 0.40
+        cov_textual: 0.50
+        cov_semantic: 0.35
+        norm_lev_textual: 0.30
+    - name: "semantic_tier"   # reading priority: A = deep paraphrase, B = partial overlap, C = wording-driven
+      enabled: true
+      params:
+        jaccard_a: 0.30
+        min_syl_a: 10
+        jaccard_c: 0.55
+        norm_lev_c: 0.30
+        cov_c: 0.50
+
+# Final stage: appends sequence-matching-style char offsets (start_a/end_a/
+# start_b/end_b/len_a/len_b into the EWTS corpus files) to the enriched output,
+# via scripts/add_char_offsets.py. Runs only when corpus_dir is set
+# (use --skip char_offsets to force-omit).
+char_offsets:
+  # corpus_dir: "/path/to/ewts_txt"   # EWTS .txt files ({File_ID}.txt) the offsets refer to
+  # segments_csv: defaults to segmentation/output/<mode>/Full_Files/All_Segments.csv
+  # output_path: defaults to the enriched CSV path with a _with_offsets suffix
