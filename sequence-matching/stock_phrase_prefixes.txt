@@ -1,0 +1,285 @@
+# Confirmed stock-phrase prefix clusters (normalized, first 50 chars)
+# Mined by discover_stock_phrases.py from the 2026-07 full-Derge run;
+# all 150 confirmed as stock phrases by Tibetological review, 2026-07-13.
+bla na med pa yang dag par rdzogs pa'i byang chub 
+de bzhin gshegs pa dgra bcom pa yang dag par rdzog
+bla na med pa yang dag par rdzogs pa'i byang chub
+sangs rgyas dang byang chub sems dpa' thams cad la
+stong gsum gyi stong chen po'i 'jig rten gyi khams
+bcom ldan 'das la 'di skad ces gsol to bcom ldan '
+'jam dpal gzhon nur gyur pa la phyag 'tshal lo
+bcom ldan 'das kyis de skad ces bka' stsal nas
+stong pa nyid dang mtshan ma med pa dang smon pa m
+yi rangs te bcom ldan 'das kyis gsungs pa la mngon
+bcom ldan 'das de bzhin gshegs pa dgra bcom pa yan
+lha dang klu dang gnod sbyin dang dri za dang lha 
+'di skad bdag gis thos pa dus gcig na bcom ldan 'd
+du bla na med pa yang dag par rdzogs pa'i byang ch
+byams pa dang snying rje dang dga' ba dang btang s
+tshor ba dang 'du shes dang 'du byed dang rnam par
+dge slong dang dge slong ma dang dge bsnyen dang d
+ni bla na med pa yang dag par rdzogs pa'i byang ch
+stan las langs te bla gos phrag pa gcig tu gzar na
+de skad ces gsol pa dang bcom ldan 'das kyis
+de nas byang chub sems dpa' sems dpa' chen po
+myur du bla na med pa yang dag par rdzogs pa'i bya
+dang lha dang mi dang lha ma yin dang dri zar bcas
+'das pa dang ma 'ongs pa dang da ltar byung
+bcom ldan 'das ga la ba der song ste phyin nas bco
+bcom ldan 'das kyis gsungs pa la mngon par bstod d
+byang chub kyi phyogs kyi chos sum cu rtsa bdun
+nas bla na med pa yang dag par rdzogs pa'i byang c
+de bzhin gshegs pa thams cad kyi sku dang gsung da
+'das pa dang ma 'ongs pa dang da ltar byung ba'i
+bcom ldan 'das kyi zhabs la mgo bos phyag 'tshal t
+bcom ldan 'das ga la ba de logs su thal mo sbyar b
+nas bcom ldan 'das la 'di skad ces gsol to bcom ld
+om shu n+ya ta dz+nya na badzra swa b+ha ba at+ma 
+pa 'jam dpal gzhon nur gyur pa la phyag 'tshal lo
+gzugs dang sgra dang dri dang ro dang reg bya
+nas bcom ldan 'das kyi zhabs la mgo bos phyag 'tsh
+tshor ba dang 'du shes dang 'du byed rnams dang rn
+sbyin pa dang tshul khrims dang bzod pa dang brtso
+na de bzhin gshegs pa dgra bcom pa yang dag par rd
+om shu n+ya ta dz+nya na badzra swa b+ha wa at+ma 
+nas bcom ldan 'das la 'di skad ces gsol to
+bsam gtan dang rnam par thar pa dang ting nge 'dzi
+rdzogs so rgya gar gyi mkhan po dzi na mi tra dang
+rna ba dang sna dang lce dang lus dang yid
+pas bla na med pa yang dag par rdzogs pa'i byang c
+kyang bla na med pa yang dag par rdzogs pa'i byang
+mig dang rna ba dang sna dang lce dang lus dang yi
+te bla na med pa yang dag par rdzogs pa'i byang ch
+bcom ldan 'das kyis tshe dang ldan pa kun dga' bo 
+de nas bcom ldan 'das kyis tshe dang ldan pa kun d
+na bla na med pa yang dag par rdzogs pa'i byang ch
+tshul khrims dang bzod pa dang brtson 'grus dang b
+gzugs dang tshor ba dang 'du shes dang 'du byed da
+bcom ldan 'das kyi zhabs la mgo bos phyag 'tshal
+lha dang klu dang gnod sbyin dang dri za dang
+dang mya ngan dang smre sngags 'don pa dang sdug b
+kun nas nyon mongs pa dang rnam par byang ba
+skye bo mang po la phan pa dang skye bo mang po la
+mya ngan dang smre sngags 'don pa dang sdug bsngal
+zhes bya ba'i ting nge 'dzin la snyoms par zhugs
+bcom ldan 'das kyis bka' stsal pa kun dga' bo
+sangs rgyas dang byang chub sems dpa' thams cad ky
+nyan thos dang rang sangs rgyas dang byang chub se
+gzugs dang sgra dang dri dang ro dang reg bya dang
+de dag dang lha dang mi dang lha ma yin dang dri z
+bcom ldan 'das kyis de skad ces bka' stsal pa dang
+'di skad ces gsol to bcom ldan 'das byang chub sem
+pus mo g.yas pa'i lha nga sa la btsugs te
+dgra bcom pa yang dag par rdzogs pa'i sangs rgyas
+gis bla na med pa yang dag par rdzogs pa'i byang c
+mi rtag pa dang sdug bsngal ba dang stong pa dang 
+byang chub sems dpa' sems dpa' chen po byams pa
+bla gos phrag pa gcig tu gzar nas pus mo g.yas pa'
+lha dang mi dang lha ma yin du bcas pa'i 'jig rten
+mtshan sum cu rtsa gnyis dang dpe byad bzang po br
+brgya byin dang tshangs pa dang 'jig rten skyong b
+'das pa dang ma 'ongs pa dang da ltar byung ba
+'phags pa spyan ras gzigs dbang phyug la phyag 'ts
+bcom ldan 'das kyi zhabs la mgo bos phyag 'tshal n
+dang dri za dang lha ma yin dang nam mkha' lding d
+de bla na med pa yang dag par rdzogs pa'i byang ch
+dang lha ma yin dang nam mkha' lding dang mi'am ci
+bcom ldan 'das kyis de skad ces bka' stsal nas tsh
+'phags pa shes rab kyi pha rol tu phyin pa
+kun nas nyon mongs pa dang rnam par byang ba'i
+dge slong ngam dge slong ma'am dge bsnyen nam dge 
+thams cad bla na med pa yang dag par rdzogs pa'i b
+te bcom ldan 'das ga la ba de logs su thal mo sbya
+de nas bcom ldan 'das kyis byang chub sems dpa'
+pa bla na med pa yang dag par rdzogs pa'i byang ch
+mig dang rna ba dang sna dang lce dang lus
+bcom ldan 'das kyis byang chub sems dpa' sems dpa'
+byang chub sems dpa' sems dpa' chen po 'phags pa s
+dang lha dang klu dang gnod sbyin dang dri za dang
+kyis bla na med pa yang dag par rdzogs pa'i byang 
+bcom ldan 'das kyis bka' stsal pa rigs kyi bu
+lha dang mi dang lha ma yin dang dri zar bcas pa'i
+byang chub sems dpa' sems dpa' chen po rnams kyi
+'das pa dang ma byon pa dang da ltar byung ba'i sa
+de nas bcom ldan 'das kyis tshe dang ldan pa
+de'i phyir legs par rab tu nyon la yid la zung shi
+na ma ma ha ya na su tra bod skad du 'phags pa
+pa zhes bya ba'i ting nge 'dzin la snyoms par zhug
+dag bla na med pa yang dag par rdzogs pa'i byang c
+bcom ldan 'das kyis de skad ces bka' stsal nas bya
+de nas bcom ldan 'das la tshe dang ldan pa kun dga
+sngon po dang ser po dang dmar po dang dkar po dan
+bdag bla na med pa yang dag par rdzogs pa'i byang 
+lags de skad ces gsol pa dang bcom ldan 'das kyis
+byang chub sems dpa' sems dpa' chen po de dag
+rig pa dang zhabs su ldan pa bde bar gshegs pa 'ji
+'di skad ces gsol to bcom ldan 'das de bzhin gsheg
+bcom ldan 'das kyi ltar nyan pa dang bcom ldan 'da
+dge slong gi dge 'dun chen po dang byang chub sems
+la bla na med pa yang dag par rdzogs pa'i byang ch
+de skad ces gsol pa dang bcom ldan 'das kyis tshe 
+skye ba dang rga ba dang na ba dang 'chi ba
+rigs kyi bu'am rigs kyi bu mo gang la la
+yang dag pa ji lta ba bzhin du rab tu shes
+ste bla na med pa yang dag par rdzogs pa'i byang c
+bla ma dang sangs rgyas dang byang chub sems dpa'
+nas pus mo g.yas pa'i lha nga sa la btsugs te
+te bcom ldan 'das la 'di skad ces gsol to bcom lda
+dgug pa dang gzhug pa dang bcing ba dang dbang du
+len pa med par zag pa rnams las sems rnam par grol
+na stong gsum gyi stong chen po'i 'jig rten gyi kh
+bcom ldan 'das byang chub sems dpa' sems dpa' chen
+pa sangs rgyas dang byang chub sems dpa' thams cad
+byang chub sems dpa' thams cad la phyag 'tshal lo
+tshul khrims dang ting nge 'dzin dang shes rab dan
+dang bla na med pa yang dag par rdzogs pa'i byang 
+skye ba dang rga ba dang na ba dang 'chi ba dang m
+'das pa dang ma 'ongs pa dang da ltar byung ba'i s
+dad pa dang brtson 'grus dang dran pa dang ting ng
+bzhin gshegs pa dgra bcom pa yang dag par rdzogs p
+yang bla na med pa yang dag par rdzogs pa'i byang 
+sems can dmyal ba dang dud 'gro'i skye gnas dang g
+de skad ces bka' stsal pa dang bcom ldan 'das la
+'jig rten gyi khams gang ga'i klung gi bye ma snye
+de bzhin gshegs pa thams cad kyis byin gyis brlabs
+chos rnams la chos kyi mig rdul med cing dri ma da
+la 'di skad ces bka' stsal to rigs kyi bu
+zhes bya ba dpal rdo rje sems dpa' la phyag 'tshal
+legs par rab tu nyon la yid la zung shig dang
+skyes bu chen po'i mtshan sum cu rtsa gnyis dang d
+dang tshor ba dang 'du shes dang 'du byed dang rna
+byang chub sems dpa' sems dpa' chen po shes rab ky
+gis stong gsum gyi stong chen po'i 'jig rten gyi k
+yang dag pa'i lta ba dang yang dag pa'i rtog pa da
+# NyG-Rongzom top-200 discovery clusters; 119 confirmed as stock
+# by Tibetological review (DW), appended 2026-07-30. Mantras (m),
+# uncertain (?) and unmarked candidates deliberately excluded.
+rgyud las gleng gzhi'i le'u ste dang po'o de nas
+bcom ldan 'das dpal kun tu bzang po la phyag 'tshal lo
+'dod chags zhe sdang gti mug dang* nga rgyal phrag dog
+gleng gzhi'i le'u ste dang po'o de nas bcom ldan 'das dpal
+las gleng gzhi'i le'u ste dang po'o de nas bcom ldan 'das
+bcom ldan 'das de bzhin gshegs pa thams cad kyi
+bshad du gsol bcom ldan 'das kyis bka' stsal pa
+rdo rje gsang ba'i bka' las ni sdig can gang zhig 'da' byed pa stobs chen khro bo chen po yis klad pa tshal pa brgya ru khos
+rgyud las gleng gzhi'i le'u ste dang po'o de nas bcom ldan 'das
+ting nge 'dzin la snyoms par zhugs so de nas
+'khor ba dang mya ngan las 'das pa'i chos thams cad
+zhes zhus pa dang* ston pas 'khor la bka' stsal pa
+zhus pa dang* ston pas 'khor la bka' stsal pa
+pa'i rgyud las gleng gzhi'i le'u ste dang po'o de nas
+ba'i rgyud las gleng gzhi'i le'u ste dang po'o de nas
+de nas bcom ldan 'das dpal kun tu bzang po
+rgyud las gleng gzhi'i le'u ste dang po'o de nas yang gsang ba'i bdag
+bcom ldan 'das dpal kun tu bzang po la phyag
+kun tu bzang po la 'di skad ces gsol to
+le'u ste dang po'o de nas bcom ldan 'das kyis
+dpal kun tu bzang po la phyag 'tshal lo 'di skad
+ji ltar lags zhes zhus pa dang* ston pas 'khor la bka' stsal pa
+ting nge 'dzin la snyoms par zhugs nas ched du brjod pa 'di brjod do
+de nas bcom ldan 'das de bzhin gshegs pa thams cad kyi bdag po des kun tu bzang
+ting nge 'dzin la snyoms par zhugs so de'i tshe
+ting nge 'dzin la snyoms par zhugs nas 'di skad ces
+zhes zhus pas ston pas 'khor la bka' stsal pa
+chen po'i ting nge 'dzin la snyoms par zhugs nas
+de nas rdo rje sems dpa' yis kun bzang nyid la 'di skad gsol
+bcom ldan 'das dpal kun tu bzang po la 'di skad ces gsol to
+'di skad ces gsol to e ma ho bcom ldan
+gzhi'i le'u ste dang po'o de nas bcom ldan 'das
+la phyag 'tshal lo 'di skad bshad pa'i dus gcig na bcom ldan
+las gleng gzhi'i le'u ste dang po'o de nas yang
+gsol pa dang* bcom ldan 'das kyis bka' stsal pa
+po la 'di skad ces gsol to e ma ho
+ting nge 'dzin la snyoms par zhugs te 'di skad ces bka' stsal to
+rgyud bcom ldan 'das dpal kun tu bzang po la phyag 'tshal lo 'di skad
+de nas bcom ldan 'das nyid kyi sku gsung thugs rdo rje las
+chen po'i ting nge 'dzin la snyoms par zhugs te
+dpal kun tu bzang po la phyag 'tshal lo 'di skad bshad pa'i dus gcig na
+mnyam pa'i rgyal pos bshad du gsol de skad zhus pa'i don gsan nas kun rig
+tan+t+ra na ma bod skad du rdzogs pa chen po
+gsang ba'i rgyud las gleng gzhi'i le'u ste dang po'o de nas
+'di skad ces to kye kye bcom ldan 'das
+ji ltar lags zhes zhus pas ston pas 'khor la bka' stsal pa
+ting nge 'dzin la snyoms par zhugs nas 'di gsungs so
+le'u ste dang po'o de nas bcom ldan 'das dpal
+ba'i le'u ste dang po'o de nas bcom ldan 'das
+pa'o de nas yang gsang ba'i bdag pos zhus pa kye kye bcom ldan rdo rje 'chang*
+gleng gzhi'i le'u ste dang po'o de nas rdo rje
+thabs cig tu bzhugs so de nas bcom ldan 'das
+ba'i ting nge 'dzin la snyoms par zhugs so de nas
+pa'i ting nge 'dzin la snyoms par zhugs so de'i tshe gsang ba'i bdag pos zhus pa kye kye bcom ldan rdo rje 'chang*
+de nas rdo rje sems dpa' yis 'dus pa'i 'khor la phan don du kun rig rang byung ston pa la bden pa'i yid kyis 'di skad gsol
+pa'i le'u ste dang po'o de nas bcom ldan 'das
+zhes gsol pa dang* bcom ldan 'das kyis bka' stsal pa
+pa'i ting nge 'dzin la snyoms par zhugs nas ched du brjod pa 'di brjod do
+bshad du gsol de skad zhus pa'i don gsan nas 'dus pa'i 'khor la bka' stsal pa
+dpal kun tu bzang po la 'di skad ces gsol to
+gleng gzhi'i le'u ste dang po'o de nas bcom ldan
+de nas bcom ldan 'das kyis nyid kyi sku gsung thugs rdo rje las
+de nas bcom ldan 'das dpal kun tu bzang pos
+bcom ldan 'das de bzhin gshegs pa thams cad kyi sku
+bya ba bcom ldan 'das dpal kun tu bzang po la phyag 'tshal lo
+de nas bcom ldan 'das rdo rje 'chang chen pos
+de nas yang gsang ba'i bdag pos zhus pa kye kye bcom ldan rdo rje 'chang* spyod pa'i bye brag gsung du gsol zhes zhus
+'di skad ces gsol to e ma ho sangs rgyas
+dngos grub bar chod byed pa'i bgegs gdug cing sdang sems ldan pa rnams
+rgya gar gyi mkhan po bi ma la mi tra dang* bod kyi lots+tsha ba a tsar+ya dran pa ye shes kyis bsgyur cing
+gsang ba'i bdag pos bstan du gsol gsang ba'i bdag pos gsungs pa kye sems dpa' chen po nyon cig
+rgya gar gyi mkhan po bi ma la mi tra dang*
+bcom ldan 'das dpal rdo rje sems dpa' la phyag 'tshal lo
+gsang ba'i snying po de kho na nyid nges pa
+po la phyag 'tshal lo 'di skad bshad pa'i dus gcig na de bzhin gshegs pa
+zhes zhus so bcom ldan 'das kyis bka' stsal pa
+du gsol zhes zhus so de nas bcom ldan 'das
+de nas bcom ldan 'das khrag 'thung gi rgyal po des phyi nang du snang ba thams cad la khros pa'i spyan gyis so
+'dod chags zhe sdang gti mug nga rgyal phrag dog
+na bcom ldan 'das de bzhin gshegs pa thams cad kyi
+bya ba bcom ldan 'das dpal kun tu bzang po
+phyogs bcu dus gsum gyi de bzhin gshegs pa thams cad kyi
+gyi rgyud las gleng gzhi'i le'u ste dang po'o de nas rdo rje
+bod skad du de bzhin gshegs pa thams cad kyi
+la 'di skad ces gsol to kye ma bcom ldan
+de nas bcom ldan 'das khrag 'thung gi rgyal po
+po'i rgyud las gleng gzhi'i le'u ste dang po'o de nas yang
+ting nge 'dzin la snyoms par zhugs so zhugs ma thag tu
+gleng gzhi'i le'u ste dang po'o de nas yang bcom ldan 'das
+bshad du gsol zhes gsol pas bcom ldan 'das kyis
+dpal kun tu bzang po la phyag 'tshal lo 'di skad gsungs pa'i dus gcig na kun rig sems kyi rgyal po des 'og min chos kyi dbyings gnas na nges pa'i don la rab bzhugs te rdo rje sems dpa' la sogs pa'i 'khor rnams 'dus nas rab tu 'khor de tshe
+lho nub mtshams su bstan rkang pa byang shar mtshams su
+mthu stobs kyi bdag po dpal phyag na rdo rje
+kun tu bzang po la phyag 'tshal lo 'di skad
+gleng gzhi bstan pa'i le'u ste dang po'o de nas
+lung bstan du gsol bde bar gshegs pas lung bstan du gsol
+rdzogs pa chen po kun tu bzang po ye shes gsal bar ston pa'i rgyud
+le'u ste dang po'o de nas bcom ldan 'das dpal rdo rje
+ba'i ting nge 'dzin la snyoms par zhugs nas 'di gsungs so rang bzhin
+ba'i ting nge 'dzin la snyoms par zhugs nas ched du brjod pa 'di brjod do
+bcom ldan 'das thugs rje chen po dang ldan pa
+zhes bka' stsal to de nas yang gsang ba'i bdag pos
+la phyag 'tshal lo 'di skad bshad pa'i dus na
+de nas de bzhin gshegs pa btsun mo'i tshogs dang gnyis su med pa'i gsang ba'i dkyil 'khor de dag nyid kyi gsang ba 'di nyid sku dang gsung dang thugs dang yon tan dang 'phrin las rdo rje las phyung ngo*
+du gsol zhes zhus so bcom ldan 'das kyis bka' stsal pa
+ba'i ting nge 'dzin la snyoms par zhugs so de'i tshe
+de nas de bzhin gshegs pa dgyes pa chen pos
+gyur to de nas de bzhin gshegs pa thams cad
+ba'i ting nge 'dzin la snyoms par zhugs nas 'di skad ces gsungs so rang bzhin
+rdzogs so rgya gar gyi mkhan po slob dpon chen po pad+ma 'byung gnas dang* bod kyi lots+tsha ba
+la phyag 'tshal lo 'di skad bstan pa'i dus gcig na bcom ldan
+bcom ldan 'das rdo rje sems dpa' la phyag 'tshal lo
+rgyud ces bya ba bzhugs so rgya gar skad du
+phyogs bcu dus gsum gyi sangs rgyas thams cad kyi
+yang gsol pa kye kye gsang ba'i bdag po lags
+ji ltar lags bcom ldan 'das kyis bshad du gsol
+dpal phyag na rdo rje la phyag 'tshal lo 'di skad
+de nas yang bcom ldan 'das kyis nyid kyi sku gsung thugs rdo rje las
+la 'di skad ces gsol to e ma ho bcom ldan
+# Variants observed in cluster examples (#78, #94) that the listed
+# representatives miss at the 90 fuzzy threshold; appended 2026-07-30.
+'di skad ces gsol to kye kye bcom ldan 'das
+'khor la phan gdags phyir kun rig
+'khor la phan don du kun rig
+# Window-clipped / particle variants found in the full 335K-row sweep
+# of nyg_rongzom_all_vs_all.csv (clusters #94, #117, #177), 2026-07-30.
+de nas rdo rje sems dpa' yis 'dus pa'i 'khor la phan
+gsang ba'i bdag pos bstan du gsol
+de nas de bzhin gshegs pa btsun mo'i tshogs dang gnyis su med pa'i

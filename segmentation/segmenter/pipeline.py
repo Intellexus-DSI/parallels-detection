@@ -435,9 +435,11 @@ class SegmentationPipeline:
                                 row["Span_Num_Atoms"] = segment.span_num_atoms
                                 row["Span_Type"] = segment.span_type
                             single_line_rows.append(row)
-                            if clean_name not in file_groups:
-                                file_groups[clean_name] = []
-                            file_groups[clean_name].extend(single_line_rows)
+                        # extend ONCE per line — inside the segment loop this
+                        # duplicated rows quadratically (~N^2/2 for N segments)
+                        if clean_name not in file_groups:
+                            file_groups[clean_name] = []
+                        file_groups[clean_name].extend(single_line_rows)
                         if self.config.output.save_single_lines:
                             single_df = pd.DataFrame(single_line_rows)
                             for col in single_df.select_dtypes(include=["object"]).columns:

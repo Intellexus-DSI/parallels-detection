@@ -2,11 +2,11 @@
 # For standalone use: cd embedding && python -m embedding.cli --config config.yaml
 
 input:
-  segments_dir: "../segmentation/output/overlapping/Full_Files"
-  text_column: "Segmented_Text_EWTS"
+  segments_dir: "../segmentation/output/exclusive/Full_Files"
+  text_column: "Segmented_Text_EWTS"   # model family is Wylie-based, so embed the EWTS/Wylie column
 
 embedding:
-  model_name: "Intellexus/Bi-Tib-mbert-v2"
+  model_name: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
   batch_size: 32
   device: "auto"
   normalize: true

@@ -1,0 +1,136 @@
+# PRODUCTION semantic-parallels pipeline — surface gates only, NO LLM tagging.
+#
+# Calibrated 2026-08-04 against big_labeled_1000.csv (population-proportional,
+# >=0.80 pool) PLUS the 2026-08-04 component audit (component_audit_labels_300.csv:
+# 300 fresh blind judgments across the 0.75-0.80 band, chain-added cells,
+# prepass-excluded pairs, and window-added pairs).
+# POSITIVE CLASS (Goody's production grain): semantic OR formulaic — frame/
+# pericope variation (e.g. the chem-chem / 'ur-'ur quake formula) COUNTS as a
+# semantic parallel. Negative class: lexical (shared-wording recensions,
+# covered by the sequence-matching pipeline) and unrelated.
+#
+# Component audit results (positive rate under the grain), subset volumes
+# under THIS config (0.75 floor, chain run on the full 0.75 pool):
+#   core >=0.80 gate-passers        0.913 (CI .89-.93, n=1000)   87,685
+#   0.75-0.80 band gate-passers     0.967 (CI .92-.99, n=120)   503,234
+#   chain-added cells (>=0.73)      0.917 (CI .82-.96, n=60)    106,252
+#   prepass-off additions           0.833 (CI .72-.91, n=60)    ~17,681
+#   window-added pairs              0.767 (n=60)                 kept OFF
+# TOTAL ~714,852 pairs, est P=0.949, ~679k true (subset; 8.5x the true
+# positives of the 0.80-floor config at a cost of 3.6 precision points).
+# Subset output: parallels_production_recommended_subset.csv (data disk).
+# Lexical contamination concentrates at HIGH cosine; below 0.80 the string
+# gate leaves almost pure positives (0 unrelated in 120). Hence:
+#   threshold DOWN to 0.75, formulaic prepass OFF, chaining ON, windows OFF.
+#
+# Uses model weights sha 4565cce (HF-modified 2026-07-26) of Tib-Bi-Dharma-v2.
+# Everything below runs without any LLM stage; enrichers add ranking/metric
+# columns only, nothing is filtered after detection.
+
+segmentation:
+  input_file: "/media/eimtest/data/goody/production_run/derge-both-unicode-fixed.jsonl"
+                                  # REBUILT 2026-08-04 from the corrected all_txt split (4,464 files);
+                                  # the old /data/goody/derge-both-unicode.jsonl predates the
+                                  # 2026-07-19/30 corpus fixes — do not use it.
+  output_dir: "/media/eimtest/data/goody/production_run/segmentation"
+  engine: "regex"                 # linguistic-rule splitting (shad + grammar rules)
+  min_syllables: 7                # sub-7-syllable fragments merged into neighbors
+  max_syllables: 25
+  use_overlapping: false
+  remove_spaces: true
+  workers: 32
+
+embedding:
+  input_dir: "/media/eimtest/data/goody/production_run/segmentation/exclusive/Full_Files"
+  output_dir: "/media/eimtest/data/goody/production_run/embedding"
+  model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
+  batch_size: 64
+  device: "cuda"
+  mode: "per_line"
+  text_column: "Segmented_Text_EWTS"
+
+detection:
+  data_dir: "/media/eimtest/data/goody/production_run/embedding/embeddings_by_line"
+  output_path: "/media/eimtest/data/goody/production_run/detection/parallels.csv"
+  threshold: 0.75                   # audited floor (2026-08-04): 0.75-0.80 gate-passers are
+                                    # 96.7% positive under the sem∪formulaic grain — lexical
+                                    # noise lives at HIGH cosine, so the band is nearly pure.
+                                    # Do not lower below 0.75 without a new labeling pass.
+  batch_size: 4464                  # single batch: whole (corrected) corpus in one GPU index
+  skip_identical: true              # identical wording is not a semantic find
+  max_matches_per_segment: 10       # matches the evaluated run's cap
+  min_norm_lev: 0.55                # THE production gate: drop pairs with substantial shared
+                                    # wording (lexical recensions — the sequence-matching
+                                    # pipeline's territory). This is what buys P=0.91.
+  min_match_syl: 10                 # both sides >= 10 syllables (short pairs carry too little
+                                    # content; +1.5pts precision on the labeled sample)
+  formulaic_max_files: 0            # prepass OFF (audited 2026-08-04): the pairs it excluded
+                                    # are 83% positive under the sem∪formulaic grain — mass-
+                                    # repeated formulas are exactly what Goody wants kept.
+  long_min_syl: 0                   # side-gates off: main threshold already at 0.80,
+  long_threshold: 0.0               # which subsumes the old long/verse side-gates
+  verse_prose_threshold: 0.0
+  strategy: "threshold"
+  format: "csv"
+  device: "cuda"
+  max_lines_per_file: 200000
+
+boost:
+  enabled: true                     # chaining ON (audited 2026-08-04: chain-added cells are
+  chain_threshold: 0.73             # 91.7% positive — matches the core pool; boost applies
+                                    # the same min_norm_lev string gate to chain cells)
+  window_threshold: 0.0             # windows OFF (audited: 76.7% positive — dilutes precision
+                                    # for only ~2.6% more pairs; re-enable only if boundary-
+                                    # offset recall becomes a priority)
+
+core_trim:
+  enabled: true                     # trim each pair to its aligned core (added 2026-08-04 after
+  line_floor: 0.55                  # Orna's D1184/D1190 review; core_trim2 since 2026-09-10:
+  batch_size: 256                   # one joint Smith-Waterman line alignment per pair with a
+  idf_pkl: "/data/goody/improve/corpus_stats.pkl"   # shared-rare-syllable anchor bonus (omit
+                                    # idf_pkl to disable the bonus). Adds core_a/b, trimmed_a/b,
+                                    # similarity_core, norm_lev_core, core_status columns;
+                                    # drops/modifies nothing. No LLM — encoder cosines + IDF.
+
+families:
+  enabled: false                    # optional output layer; enable freely once pairs are trusted
+
+enriching:
+  input:
+    path: "/media/eimtest/data/goody/production_run/detection/parallels_boosted.csv"
+    format: "csv"
+  output:
+    path: "/media/eimtest/data/goody/production_run/enriching/parallels_enriched.csv"
+    format: "csv"
+    max_lines_per_file: 0
+    encoding: "utf-16-le"
+  enrichers:                        # ranking/metric columns only — nothing filtered here
+    - name: "wylie_levenshtein"
+      enabled: true
+      params: {}
+    - name: "template"              # kept as a COLUMN (is_template) for reader triage;
+      enabled: true                 # under the production grain template hits are still parallels
+      params:
+        min_df: 8
+        min_coverage: 0.55
+    - name: "mapping_type"
+      enabled: true
+      params:
+        overlap_textual: 0.55
+        overlap_semantic: 0.40
+        cov_textual: 0.50
+        cov_semantic: 0.35
+        norm_lev_textual: 0.30
+    - name: "semantic_tier"         # reading order: A = deepest paraphrase profile first
+      enabled: true
+      params:
+        jaccard_a: 0.30
+        min_syl_a: 10
+        jaccard_c: 0.55
+        norm_lev_c: 0.30
+        cov_c: 0.50
+
+# Final stage (always runs; use --skip char_offsets to omit): appends
+# sequence-matching-style char offsets into the EWTS corpus files.
+char_offsets:
+  corpus_dir: "/data/goody/all_txt"   # EWTS .txt files ({File_ID}.txt) the offsets refer to

@@ -1,9 +1,12 @@
 import argparse
+import csv
 import os
 import re
 import itertools
+import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime
 import yaml
 import pandas as pd
 from tqdm import tqdm
@@ -12,6 +15,12 @@ from Bio.Align import PairwiseAligner
 from stock_phrases import classify_match_row
 
 _WORKER_STATE = {}
+
+RESULT_COLUMNS = [
+    "file_a", "file_b", "score", "text_a", "text_b",
+    "start_a", "end_a", "start_b", "end_b",
+    "len_a", "len_b", "stock_phrase", "mantra", "stock_phrase_type",
+]
 
 # ---------------------------------------------------------------------------
 # 1. TEXT PREPROCESSING
@@ -198,6 +207,26 @@ def dense_range_to_original(coord_map, dense_start, dense_end, token_mode="char"
     orig_start = coord_map[dense_start]
     orig_end = coord_map[dense_end - 1] + 1
     return orig_start, orig_end
+
+
+def extend_through_trailing_shad(text, end):
+    """
+    Extend an end offset through an immediately following shad so matches
+    keep their closing punctuation: '/', '//', and spaced forms like '/_/'.
+    Returns `end` unchanged when no shad follows.
+    """
+    n = len(text)
+    pos = end
+    while True:
+        probe = pos
+        while probe < n and text[probe] in " _":
+            probe += 1
+        if probe < n and text[probe] == "/":
+            while probe < n and text[probe] == "/":
+                probe += 1
+            pos = probe
+        else:
+            return pos
 
 
 # ---------------------------------------------------------------------------
@@ -523,6 +552,8 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
                 orig_start_b, orig_end_b = dense_range_to_original(
                     map_b, glob_start_b, glob_end_b, token_mode=token_mode,
                 )
+                orig_end_a = extend_through_trailing_shad(text_a, orig_end_a)
+                orig_end_b = extend_through_trailing_shad(text_b, orig_end_b)
                 match_seg_a = text_a[orig_start_a:orig_end_a]
                 match_seg_b = text_b[orig_start_b:orig_end_b]
                 all_matches.append((score, match_seg_a, match_seg_b,
@@ -546,6 +577,8 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
                 map_b, glob_start_b, glob_end_b, token_mode=token_mode,
             )
 
+            orig_end_a = extend_through_trailing_shad(text_a, orig_end_a)
+            orig_end_b = extend_through_trailing_shad(text_b, orig_end_b)
             match_seg_a = text_a[orig_start_a:orig_end_a]
             match_seg_b = text_b[orig_start_b:orig_end_b]
 
@@ -673,6 +706,9 @@ def _matches_to_rows(file_a, file_b, matches):
     rows = []
     for score, text_a, text_b, start_a, end_a, start_b, end_b in matches:
         is_stock, phrase_type = classify_match_row(text_a, text_b)
+        # "mantra" is reported as its own flag, mutually exclusive with
+        # stock_phrase (classify runs the mantra check only on non-stock text).
+        is_mantra = phrase_type == "mantra"
         rows.append({
             "file_a": file_a,
             "file_b": file_b,
@@ -685,8 +721,9 @@ def _matches_to_rows(file_a, file_b, matches):
             "end_b": end_b,
             "len_a": end_a - start_a,
             "len_b": end_b - start_b,
-            "stock_phrase": is_stock,
-            "stock_phrase_type": phrase_type or "",
+            "stock_phrase": is_stock and not is_mantra,
+            "mantra": is_mantra,
+            "stock_phrase_type": "" if is_mantra else (phrase_type or ""),
         })
     return rows
 
@@ -733,8 +770,10 @@ def _compare_pair(pair):
 
 
 def _compare_pair_serial(file_a, file_b, documents, args, algo, seed_k, seed_max_gap,
-                         seed_extend, seed_max_kmer_hits, strip_chars, token_mode):
-    print(f"\n--- {file_a} vs {file_b} ---")
+                         seed_extend, seed_max_kmer_hits, strip_chars, token_mode,
+                         quiet=False):
+    if not quiet:
+        print(f"\n--- {file_a} vs {file_b} ---")
     if args.mode == "seed":
         matches = seed_and_extend(
             documents[file_a],
@@ -751,6 +790,7 @@ def _compare_pair_serial(file_a, file_b, documents, args, algo, seed_k, seed_max
             seed_max_kmer_hits=seed_max_kmer_hits,
             strip_chars=strip_chars,
             token_mode=token_mode,
+            quiet=quiet,
         )
     else:
         matches = smith_waterman_waterfall(
@@ -764,8 +804,96 @@ def _compare_pair_serial(file_a, file_b, documents, args, algo, seed_k, seed_max
             max_iterations=algo["max_iterations"],
             strip_chars=strip_chars,
             token_mode=token_mode,
+            quiet=quiet,
         )
     return _matches_to_rows(file_a, file_b, matches)
+
+
+class ProgressFile:
+    """Write run progress to a text file instead of showing a progress bar."""
+
+    def __init__(self, path, total):
+        self.path = path
+        self.total = total
+        self.completed = 0
+        self.matches = 0
+        self.start = time.monotonic()
+        self._last_write = 0.0
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        self._write("starting")
+
+    def update(self, file_a, file_b, new_matches=0):
+        self.completed += 1
+        self.matches += new_matches
+        now = time.monotonic()
+        if (
+            self.completed == 1
+            or self.completed == self.total
+            or now - self._last_write >= 5
+        ):
+            self._write(f"{file_a} vs {file_b}")
+            self._last_write = now
+
+    def finish(self):
+        self._write("finished")
+
+    def _write(self, current_pair):
+        elapsed = time.monotonic() - self.start
+        pct = 100.0 * self.completed / self.total if self.total else 100.0
+        rate = self.completed / elapsed if elapsed > 0 else 0.0
+        remaining = (self.total - self.completed) / rate if rate > 0 else 0.0
+        lines = [
+            f"updated: {datetime.now().isoformat(timespec='seconds')}",
+            f"completed: {self.completed}/{self.total} ({pct:.2f}%)",
+            f"matches: {self.matches}",
+            f"elapsed: {_format_duration(elapsed)}",
+            f"eta: {_format_duration(remaining)}",
+            f"current: {current_pair}",
+        ]
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+
+def _format_duration(seconds):
+    seconds = int(seconds)
+    hours, rem = divmod(seconds, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}h {minutes}m {secs}s"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
+class ResultCsvWriter:
+    """Append match rows to CSV as pairs complete, without holding all results in RAM."""
+
+    def __init__(self, path, stock_phrase_detection=True):
+        self.path = path
+        self.stock_phrase_detection = stock_phrase_detection
+        self.count = 0
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        self._file = open(path, "w", newline="", encoding="utf-8")
+        self._writer = csv.DictWriter(self._file, fieldnames=RESULT_COLUMNS)
+        self._writer.writeheader()
+
+    def write_rows(self, rows):
+        if not rows:
+            return
+        if not self.stock_phrase_detection:
+            for row in rows:
+                row["stock_phrase"] = False
+                row["mantra"] = False
+                row["stock_phrase_type"] = ""
+        self._writer.writerows(rows)
+        self.count += len(rows)
+
+    def close(self):
+        self._file.close()
 
 
 # ---------------------------------------------------------------------------
@@ -789,7 +917,10 @@ def main():
 
     algo = config["algorithm"]
     output_path = config["output"]["path"]
+    progress_path = config.get("output", {}).get("progress_path")
     stock_phrase_detection = config.get("output", {}).get("stock_phrase_detection", True)
+    write_docx = config.get("output", {}).get("write_docx", True)
+    incremental_csv = config.get("output", {}).get("incremental_csv", False)
 
     seed_cfg = config.get("seeding", {})
     seed_k = seed_cfg.get("k", 15)
@@ -854,8 +985,15 @@ def main():
     if n_skipped:
         print(f"Skipping {n_skipped} pair(s) where both documents are identical (same full text).")
     print(f"Comparing {len(pairs)} pair(s) with {workers} worker(s), token_mode={token_mode}.")
+    if progress_path:
+        print(f"Progress file: {progress_path}")
 
-    all_matches = []
+    all_matches = [] if not incremental_csv else None
+    result_writer = (
+        ResultCsvWriter(output_path, stock_phrase_detection=stock_phrase_detection)
+        if incremental_csv else None
+    )
+    progress = ProgressFile(progress_path, len(pairs)) if progress_path else None
     worker_config = {
         "mode": args.mode,
         "match_score": algo["match_score"],
@@ -873,44 +1011,61 @@ def main():
     }
 
     if workers == 1:
-        for file_a, file_b in tqdm(pairs, desc="Comparing pairs"):
-            all_matches.extend(
-                _compare_pair_serial(
-                    file_a, file_b, documents, args, algo,
-                    seed_k, seed_max_gap, seed_extend, seed_max_kmer_hits, strip_chars, token_mode,
-                )
+        for file_a, file_b in pairs:
+            rows = _compare_pair_serial(
+                file_a, file_b, documents, args, algo,
+                seed_k, seed_max_gap, seed_extend, seed_max_kmer_hits, strip_chars, token_mode,
+                quiet=bool(progress),
             )
+            if result_writer:
+                result_writer.write_rows(rows)
+            else:
+                all_matches.extend(rows)
+            if progress:
+                progress.update(file_a, file_b, new_matches=len(rows))
     else:
         with ProcessPoolExecutor(
             max_workers=workers,
             initializer=_init_compare_worker,
             initargs=(documents, worker_config),
         ) as pool:
-            for rows in tqdm(
-                pool.map(_compare_pair, pairs, chunksize=1),
-                total=len(pairs),
-                desc="Comparing pairs",
-            ):
-                all_matches.extend(rows)
+            if progress or result_writer:
+                for (file_a, file_b), rows in zip(pairs, pool.map(_compare_pair, pairs, chunksize=1)):
+                    if result_writer:
+                        result_writer.write_rows(rows)
+                    elif all_matches is not None:
+                        all_matches.extend(rows)
+                    if progress:
+                        progress.update(file_a, file_b, new_matches=len(rows))
+            else:
+                for rows in tqdm(
+                    pool.map(_compare_pair, pairs, chunksize=1),
+                    total=len(pairs),
+                    desc="Comparing pairs",
+                ):
+                    all_matches.extend(rows)
 
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    if not stock_phrase_detection:
-        for row in all_matches:
-            row["stock_phrase"] = False
-            row["stock_phrase_type"] = ""
-    df = pd.DataFrame(all_matches, columns=["file_a", "file_b", "score",
-                                            "text_a", "text_b",
-                                            "start_a", "end_a",
-                                            "start_b", "end_b",
-                                            "len_a", "len_b",
-                                            "stock_phrase", "stock_phrase_type"])
-    df = df.sort_values(["file_a", "file_b", "start_a"], ignore_index=True)
-    df.to_csv(output_path, index=False)
-    print(f"\nWrote {len(df)} results to {output_path}")
+    if progress:
+        progress.finish()
 
-    # Write a Word document with a review table
-    docx_path = os.path.splitext(output_path)[0] + ".docx"
-    _write_review_docx(df, docx_path)
+    if result_writer:
+        result_writer.close()
+        print(f"\nWrote {result_writer.count} results to {output_path}")
+    else:
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        if not stock_phrase_detection:
+            for row in all_matches:
+                row["stock_phrase"] = False
+                row["mantra"] = False
+                row["stock_phrase_type"] = ""
+        df = pd.DataFrame(all_matches, columns=RESULT_COLUMNS)
+        df = df.sort_values(["file_a", "file_b", "start_a"], ignore_index=True)
+        df.to_csv(output_path, index=False)
+        print(f"\nWrote {len(df)} results to {output_path}")
+
+        if write_docx:
+            docx_path = os.path.splitext(output_path)[0] + ".docx"
+            _write_review_docx(df, docx_path)
 
 
 def _write_review_docx(df, docx_path):
@@ -946,13 +1101,14 @@ def _write_review_docx(df, docx_path):
         for idx, (_, row) in enumerate(group.iterrows(), 1):
             cells = table.add_row().cells
             is_stock = bool(row.get("stock_phrase", False))
+            is_mantra = bool(row.get("mantra", False))
             phrase_type = str(row.get("stock_phrase_type", "") or "")
             cells[0].text = str(idx)
-            cells[1].text = "Yes" if is_stock else "No"
-            cells[2].text = phrase_type
+            cells[1].text = "Yes" if is_stock else ("Mantra" if is_mantra else "No")
+            cells[2].text = phrase_type or ("mantra" if is_mantra else "")
             cells[3].text = str(row["text_a"])
             cells[4].text = str(row["text_b"])
-            if is_stock:
+            if is_stock or is_mantra:
                 for cell in cells:
                     cell._tc.get_or_add_tcPr().append(stock_fill)
 

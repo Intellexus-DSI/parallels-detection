@@ -100,12 +100,6 @@ Examples:
     )
 
     parser.add_argument(
-        '--dual-layer',
-        action='store_true',
-        help='Extract dual (lexical + semantic) embeddings for textual vs semantic parallel classification'
-    )
-
-    parser.add_argument(
         '--quiet', '-q',
         action='store_true',
         help='Suppress progress bars'
@@ -158,9 +152,6 @@ Examples:
     
     if parsed_args.mode:
         config.output.mode = parsed_args.mode
-
-    if parsed_args.dual_layer:
-        config.embedding.dual_layer = True
 
     if parsed_args.quiet:
         config.embedding.show_progress = False

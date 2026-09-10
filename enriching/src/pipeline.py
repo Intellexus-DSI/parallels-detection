@@ -9,7 +9,14 @@ import pandas as pd
 from tqdm import tqdm
 
 from .config import EnrichingConfig
-from .enrichers import BaseEnricher, MappingTypeEnricher, WylieLevenshteinEnricher
+from .enrichers import (
+    BaseEnricher,
+    FrameCoverageEnricher,
+    MappingTypeEnricher,
+    SemanticTierEnricher,
+    TemplateEnricher,
+    WylieLevenshteinEnricher,
+)
 from .models import EnrichedParallel
 
 logger = logging.getLogger(__name__)
@@ -27,6 +34,9 @@ class EnrichingPipeline:
     ENRICHER_REGISTRY = {
         "wylie_levenshtein": WylieLevenshteinEnricher,
         "mapping_type": MappingTypeEnricher,
+        "template": TemplateEnricher,
+        "semantic_tier": SemanticTierEnricher,
+        "frame_coverage": FrameCoverageEnricher,
     }
     
     def __init__(self, config: EnrichingConfig):
@@ -59,20 +69,15 @@ class EnrichingPipeline:
             
             logger.info(f"Initialized enricher: {enricher}")
     
-    def _read_input(self) -> Iterator[EnrichedParallel]:
-        """
-        Read input parallels from file.
-        
-        Yields:
-            EnrichedParallel objects.
-        """
+    def _load_dataframe(self) -> pd.DataFrame:
+        """Load the full input file as a DataFrame."""
         input_path = self.config.input.input_path
-        
+
         if not input_path.exists():
             raise FileNotFoundError(f"Input file not found: {input_path}")
-        
+
         logger.info(f"Reading input from: {input_path}")
-        
+
         if self.config.input.format == "csv":
             df = pd.read_csv(input_path)
         elif self.config.input.format == "parquet":
@@ -83,10 +88,14 @@ class EnrichingPipeline:
                 df = pd.DataFrame(data)
         else:
             raise ValueError(f"Unsupported input format: {self.config.input.format}")
-        
+
         logger.info(f"Loaded {len(df)} parallels")
-        
-        # Convert to EnrichedParallel objects
+        return df
+
+    def _read_input(self, df: pd.DataFrame) -> Iterator[EnrichedParallel]:
+        """
+        Yield EnrichedParallel objects from a loaded DataFrame.
+        """
         for _, row in df.iterrows():
             yield EnrichedParallel.from_dict(row.to_dict())
     
@@ -173,14 +182,19 @@ class EnrichingPipeline:
         
         if not self.enrichers:
             logger.warning("No enrichers configured. Output will be identical to input.")
-        
+
+        # Load once so corpus-level enrichers can fit global statistics
+        df = self._load_dataframe()
+        for enricher in self.enrichers:
+            enricher.fit(df)
+
         # Process parallels
         enriched_parallels = []
         total_processed = 0
         chunk_index = 0
         max_lines = self.config.output.max_lines_per_file
-        
-        for parallel in tqdm(self._read_input(), desc="Enriching"):
+
+        for parallel in tqdm(self._read_input(df), desc="Enriching", total=len(df)):
             # Apply enrichers
             enriched = self._apply_enrichers(parallel)
             enriched_parallels.append(enriched.to_dict())

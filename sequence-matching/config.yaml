@@ -17,8 +17,8 @@ preprocessing:
   token_mode: syllable
 
 input:
-  point_of_comparison: "test_data/test_data16_rebecca"
-  corpus: "user_byangchub_run/corpus"
+  point_of_comparison: "input"    # .txt query file(s); each is compared against every corpus file
+  corpus: "corpus"                # .txt corpus files (see README for the input modes)
 
 output:
   stock_phrase_detection: true

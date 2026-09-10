@@ -14,15 +14,17 @@ class EnrichedParallel:
     similarity: float
     file_id_a: str
     file_id_b: str
-    source_file_id_a: str = ""  # Embedding file key for lexical lookup
-    source_file_id_b: str = ""
     file_id_tibetan_a: str
     file_id_tibetan_b: str
     text_tibetan_a: str
     text_tibetan_b: str
     parallel_a: str
     parallel_b: str
-    
+
+    # Fields with defaults must come after all non-default fields (Python dataclass rule)
+    source_file_id_a: str = ""  # Embedding file key for lexical lookup
+    source_file_id_b: str = ""
+
     # Enriched fields
     enriched_fields: Dict[str, Any] = None
     

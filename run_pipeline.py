@@ -122,16 +122,13 @@ def run_embedding(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "embedding.cli",
         "--input-dir", str(input_dir),
         "--output-dir", str(output_dir),
-        "--model", emb_config.get("model", "Intellexus/Bi-Tib-mbert-v2"),
+        "--model", emb_config.get("model", "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"),
         "--batch-size", str(emb_config.get("batch_size", 32)),
         "--mode", emb_config.get("mode", "per_line"),
     ]
 
     if emb_config.get("device"):
         cmd.extend(["--device", emb_config["device"]])
-
-    if emb_config.get("dual_layer"):
-        cmd.append("--dual-layer")
 
     return run_command(cmd, cwd=root_dir / "embedding")
 
@@ -172,7 +169,232 @@ def run_detection(config: dict, root_dir: Path) -> int:
     if det_config.get("max_lines_per_file", 0) > 0:
         cmd.extend(["--max-lines-per-file", str(det_config["max_lines_per_file"])])
 
+    if det_config.get("skip_identical"):
+        cmd.append("--skip-identical")
+
+    if det_config.get("max_matches_per_segment", 0) > 0:
+        cmd.extend(["--max-matches-per-segment", str(det_config["max_matches_per_segment"])])
+
+    if det_config.get("matches_per_file_pair", 0) > 0:
+        cmd.extend(["--matches-per-file-pair", str(det_config["matches_per_file_pair"])])
+
+    if det_config.get("min_norm_lev", 0.0) > 0.0:
+        cmd.extend(["--min-norm-lev", str(det_config["min_norm_lev"])])
+
+    if det_config.get("min_match_syl", 0) > 0:
+        cmd.extend(["--min-match-syl", str(det_config["min_match_syl"])])
+
+    if det_config.get("min_match_syl_verse", 0) > 0:
+        cmd.extend(["--min-match-syl-verse", str(det_config["min_match_syl_verse"])])
+
+    if det_config.get("formulaic_max_files", 0) > 0:
+        cmd.extend(["--formulaic-max-files", str(det_config["formulaic_max_files"])])
+
+    if det_config.get("long_min_syl", 0) > 0:
+        cmd.extend(["--long-min-syl", str(det_config["long_min_syl"]),
+                    "--long-threshold", str(det_config.get("long_threshold", 0.82))])
+
+    if det_config.get("verse_prose_threshold", 0.0) > 0.0:
+        cmd.extend(["--verse-prose-threshold", str(det_config["verse_prose_threshold"])])
+
     return run_command(cmd, cwd=root_dir / "detection")
+
+
+def run_boost(config: dict, root_dir: Path) -> int:
+    """Run the recall-booster stage (chaining + multi-scale windows)."""
+    logging.info("=" * 60)
+    logging.info("STAGE 3b: BOOST (chaining + windows)")
+    logging.info("=" * 60)
+
+    det_config = config.get("detection", {})
+    boost_config = config.get("boost", {})
+    data_dir = root_dir / det_config.get("data_dir", "embedding/output/embeddings_by_line")
+    det_out = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
+    out_path = Path(str(det_out).replace(".csv", "_boosted.csv"))
+
+    if not det_out.exists():
+        logging.error(f"Detection output not found: {det_out}")
+        return 1
+
+    python_exe = get_python_executable(root_dir)
+    cmd = [
+        python_exe, "-m", "src.boost",
+        "--data-dir", str(data_dir),
+        "--input", str(det_out),
+        "--output", str(out_path),
+        "--chain-threshold", str(boost_config.get("chain_threshold", 0.70)),
+        "--window-threshold", str(boost_config.get("window_threshold", 0.0)),
+        "--threshold", str(det_config.get("threshold", 0.85)),
+        "--min-norm-lev", str(det_config.get("min_norm_lev", 0.25)),
+        "--min-match-syl", str(det_config.get("min_match_syl", 0)),
+        "--min-match-syl-verse", str(det_config.get("min_match_syl_verse", 0)),
+        "--model", config.get("embedding", {}).get("model", "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"),
+    ]
+    if det_config.get("device"):
+        cmd.extend(["--device", det_config["device"]])
+    if boost_config.get("devices"):
+        cmd.extend(["--devices", str(boost_config["devices"])])
+    if boost_config.get("fp16"):
+        cmd.append("--fp16")
+    return run_command(cmd, cwd=root_dir / "detection")
+
+
+def run_core_trim(config: dict, root_dir: Path) -> int:
+    """Trim each pair to its aligned core via core_trim2 (joint line alignment)."""
+    logging.info("=" * 60)
+    logging.info("STAGE 3c: CORE TRIM (pair -> aligned core)")
+    logging.info("=" * 60)
+
+    det_config = config.get("detection", {})
+    trim_config = config.get("core_trim", {})
+    in_path = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
+    if config.get("boost", {}).get("enabled", False):
+        boosted = Path(str(in_path).replace(".csv", "_boosted.csv"))
+        if boosted.exists():
+            in_path = boosted
+    out_path = Path(str(in_path).replace(".csv", "_trimmed.csv"))
+
+    if not in_path.exists():
+        logging.error(f"Core-trim input not found: {in_path}")
+        return 1
+
+    python_exe = get_python_executable(root_dir)
+    cmd = [
+        python_exe, "-m", "src.core_trim2",
+        "--input", str(in_path),
+        "--output", str(out_path),
+        "--model", config.get("embedding", {}).get("model", "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"),
+        "--line-floor", str(trim_config.get("line_floor", 0.55)),
+        "--batch-size", str(trim_config.get("batch_size", 256)),
+    ]
+    # Optional core_trim2 joint-alignment knobs; module defaults apply when unset.
+    for cfg_key, flag in [
+        ("anchor_bonus", "--anchor-bonus"),
+        ("gap_penalty", "--gap-penalty"),
+        ("ext_penalty_syl", "--ext-penalty-syl"),
+        ("min_align_coverage", "--min-align-coverage"),
+        ("strong_cell_cos", "--strong-cell-cos"),
+        ("idf_pkl", "--idf-pkl"),
+    ]:
+        if trim_config.get(cfg_key) is not None:
+            cmd.extend([flag, str(trim_config[cfg_key])])
+    if det_config.get("device"):
+        cmd.extend(["--device", det_config["device"]])
+    return run_command(cmd, cwd=root_dir / "detection")
+
+
+def run_regions(config: dict, root_dir: Path) -> int:
+    """Aggregate segment matches into passage-level region pairs."""
+    logging.info("=" * 60)
+    logging.info("STAGE 3d: REGIONS (passage aggregation)")
+    logging.info("=" * 60)
+
+    det_config = config.get("detection", {})
+    reg_config = config.get("regions", {})
+    in_path = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
+    if config.get("boost", {}).get("enabled", False):
+        boosted = Path(str(in_path).replace(".csv", "_boosted.csv"))
+        if boosted.exists():
+            in_path = boosted
+    out_path = Path(str(in_path).replace(".csv", "_regions.csv"))
+
+    if not in_path.exists():
+        logging.error(f"Regions input not found: {in_path}")
+        return 1
+
+    python_exe = get_python_executable(root_dir)
+    cmd = [
+        python_exe, "-m", "src.regions",
+        "--input", str(in_path),
+        "--output", str(out_path),
+        "--gap", str(reg_config.get("gap", 3)),
+        "--min-matches", str(reg_config.get("min_matches", 1)),
+    ]
+    if reg_config.get("segments_dir"):
+        cmd.extend(["--segments-dir", str(root_dir / reg_config["segments_dir"])])
+    return run_command(cmd, cwd=root_dir / "detection")
+
+
+def run_families(config: dict, root_dir: Path) -> int:
+    """Group matches into passage families (post-enriching output layer)."""
+    logging.info("=" * 60)
+    logging.info("STAGE 5: FAMILIES")
+    logging.info("=" * 60)
+
+    fam_config = config.get("families", {})
+    enr_out = root_dir / config.get("enriching", {}).get("output", {}).get(
+        "path", "enriching/output/parallels_enriched.csv")
+    if not enr_out.exists():
+        logging.error(f"Enriched output not found: {enr_out}")
+        return 1
+    out_path = Path(str(enr_out).replace(".csv", "_families.csv"))
+    summary = Path(str(enr_out).replace(".csv", "_families_summary.csv"))
+
+    python_exe = get_python_executable(root_dir)
+    cmd = [
+        python_exe, "-m", "src.families",
+        "--input", str(enr_out),
+        "--output", str(out_path),
+        "--summary", str(summary),
+        "--edge-min-sim", str(fam_config.get("edge_min_sim", 0.90)),
+    ]
+    return run_command(cmd, cwd=root_dir / "detection")
+
+
+def run_char_offsets(config: dict, root_dir: Path) -> int:
+    """Append sequence-matching-style char offsets to the enriched output.
+
+    Anchors every segment into the EWTS corpus files (corpus_dir) and adds
+    start_a/end_a/start_b/end_b/len_a/len_b columns, so pipeline results carry
+    the same location format as sequence-matching/run.py output.
+    """
+    logging.info("=" * 60)
+    logging.info("STAGE: CHAR OFFSETS")
+    logging.info("=" * 60)
+
+    co_config = config.get("char_offsets", {})
+    corpus_dir = co_config.get("corpus_dir")
+    if not corpus_dir:
+        logging.warning("char_offsets.corpus_dir not set — skipping char offsets stage")
+        return 0
+
+    seg_config = config.get("segmentation", {})
+    mode = "overlapping" if seg_config.get("use_overlapping") else "exclusive"
+    segments_csv = root_dir / co_config.get(
+        "segments_csv",
+        f"segmentation/output/{mode}/Full_Files/All_Segments.csv",
+    )
+    if not segments_csv.exists():
+        logging.error(f"Segments CSV not found: {segments_csv}")
+        return 1
+
+    enr_out = root_dir / config.get("enriching", {}).get("output", {}).get(
+        "path", "enriching/output/parallels_enriched.csv")
+    if not enr_out.exists():
+        logging.error(f"Enriched output not found: {enr_out}")
+        return 1
+
+    lookup = enr_out.parent / "segment_char_offsets.csv"
+    out_path = Path(co_config.get(
+        "output_path", str(enr_out).replace(".csv", "_with_offsets.csv")))
+    encoding = config.get("enriching", {}).get("output", {}).get("encoding", "utf-16-le")
+
+    script = root_dir / "scripts" / "add_char_offsets.py"
+    exit_code = run_command([
+        sys.executable, str(script), "build",
+        "--segments", str(segments_csv),
+        "--corpus", str(corpus_dir),
+        "--out", str(lookup),
+    ])
+    if exit_code != 0:
+        return exit_code
+    return run_command([
+        sys.executable, str(script), "apply",
+        "--offsets", str(lookup),
+        "--enriched", str(enr_out),
+        "--encoding", encoding,
+        "--out", str(out_path),
+    ])
 
 
 def run_enriching(config: dict, root_dir: Path) -> int:
@@ -183,6 +405,14 @@ def run_enriching(config: dict, root_dir: Path) -> int:
 
     enr_config = config.get("enriching", {})
     input_path = root_dir / enr_config.get("input", {}).get("path", "detection/output/parallels.csv")
+    if config.get("boost", {}).get("enabled", False):
+        boosted = Path(str(input_path).replace(".csv", "_boosted.csv"))
+        if boosted.exists():
+            input_path = boosted
+    if config.get("core_trim", {}).get("enabled", False):
+        trimmed = Path(str(input_path).replace(".csv", "_trimmed.csv"))
+        if trimmed.exists():
+            input_path = trimmed
     output_path = root_dir / enr_config.get("output", {}).get("path", "enriching/output/parallels_enriched.csv")
 
     if not input_path.exists():
@@ -335,13 +565,13 @@ Examples:
     )
     parser.add_argument(
         "--stage",
-        choices=["segmentation", "embedding", "detection", "enriching"],
+        choices=["segmentation", "embedding", "detection", "boost", "core_trim", "regions", "enriching", "char_offsets", "families"],
         help="Run only this stage",
     )
     parser.add_argument(
         "--skip",
         action="append",
-        choices=["segmentation", "embedding", "detection", "enriching"],
+        choices=["segmentation", "embedding", "detection", "boost", "core_trim", "regions", "enriching", "char_offsets", "families"],
         help="Skip this stage (can be repeated)",
     )
     parser.add_argument(
@@ -372,7 +602,7 @@ Examples:
     if args.stage:
         stages = [args.stage]
     else:
-        stages = ["segmentation", "embedding", "detection", "enriching"]
+        stages = ["segmentation", "embedding", "detection", "boost", "core_trim", "regions", "enriching", "char_offsets", "families"]
     stages = [s for s in stages if s not in skip_stages]
 
     logging.info(f"Running stages: {', '.join(stages)}")
@@ -388,6 +618,26 @@ Examples:
             exit_code = run_embedding(config, root_dir)
             if exit_code == 0:
                 logging.info(f"Embedding output available in: {root_dir / 'embedding/output'}")
+        elif stage == "boost":
+            if not config.get("boost", {}).get("enabled", False):
+                logging.info("Boost stage disabled in config; skipping")
+                continue
+            exit_code = run_boost(config, root_dir)
+        elif stage == "core_trim":
+            if not config.get("core_trim", {}).get("enabled", False):
+                logging.info("Core-trim stage disabled in config; skipping")
+                continue
+            exit_code = run_core_trim(config, root_dir)
+        elif stage == "regions":
+            if not config.get("regions", {}).get("enabled", False):
+                logging.info("Regions stage disabled in config; skipping")
+                continue
+            exit_code = run_regions(config, root_dir)
+        elif stage == "families":
+            if not config.get("families", {}).get("enabled", False):
+                logging.info("Families stage disabled in config; skipping")
+                continue
+            exit_code = run_families(config, root_dir)
         elif stage == "detection":
             exit_code = run_detection(config, root_dir)
             if exit_code == 0:
@@ -396,6 +646,8 @@ Examples:
             exit_code = run_enriching(config, root_dir)
             if exit_code == 0:
                 logging.info(f"Enriching output available in: {root_dir / 'enriching/output'}")
+        elif stage == "char_offsets":
+            exit_code = run_char_offsets(config, root_dir)
         else:
             continue
 

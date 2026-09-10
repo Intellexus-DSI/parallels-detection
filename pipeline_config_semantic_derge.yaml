@@ -1,0 +1,100 @@
+# Semantic pipeline on Derge Kangyur+Tengyur (Wylie -> Unicode converted)
+# All outputs saved under /data/goody/semantic_output/
+# engine: regex (linguistic-rule segmentation), no word limit, GPU, 32 workers
+
+segmentation:
+  input_file: "/data/goody/derge-both-unicode.jsonl"
+  output_dir: "/data/goody/semantic_output/segmentation"
+  engine: "regex"                 # linguistic-rule splitting (shad + grammar rules)
+  min_syllables: 7                # floor; sub-7-syllable fragments are MERGED into neighbors (clause-aware segmenter, 2026-07-13)
+  max_syllables: 25               # cap over-long linguistic segments (syllable-based, NOT a word limit) so nothing truncates at the model's 512-token limit
+  use_overlapping: false          # exclusive = natural linguistic segments
+  # NOTE: min_words / max_words intentionally omitted (no word limit)
+  remove_spaces: true
+  workers: 32
+
+embedding:
+  input_dir: "/data/goody/semantic_output/segmentation/exclusive/Full_Files"
+  output_dir: "/data/goody/semantic_output/embedding"
+  model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
+  batch_size: 32
+  device: "cuda"
+  mode: "per_line"
+  text_column: "Segmented_Text"
+  # NOTE: dual-layer (lexical-channel) embeddings were removed 2026-07-13 after
+  # layer-probing showed the channel carried no information beyond string
+  # metrics. Embeddings are the trained encode() output only (768-dim).
+
+detection:
+  data_dir: "/data/goody/semantic_output/embedding/embeddings_by_line"
+  output_path: "/data/goody/semantic_output/detection/parallels.csv"
+  threshold: 0.85                   # Dharma-v2 scale (recalibrated 2026-07-13): random pairs mean ~0.49, p99 ~0.64;
+                                    # gold-labeled pairs at >=0.85 are 100% parallel-grade. Subset volume at 0.85
+                                    # ~15k (~3.4M full corpus est). 0.75 would admit ~116M — do not lower globally.
+  batch_size: 4439                  # single batch: whole corpus in one GPU index (8.3GB on 24GB GPU)
+  skip_identical: true              # drop lexically-identical matches (user wants semantic, non-lexical parallels)
+  max_matches_per_segment: 20       # top-20 per query segment (ablation 2026-07-13: cap 20 lifts treasure survival 83%->88% vs cap 10)
+  min_norm_lev: 0.25                # drop near-verbatim wording (normalized syllable Levenshtein < 0.25) —
+                                    # replaces the removed embedding lexical gate; same bar the classifier
+                                    # uses for 'textual'. Keeps paraphrases.
+  formulaic_max_files: 20           # drop segments appearing in > 20 distinct texts (homages, refrains, stock phrases)
+  long_min_syl: 13                  # side-gate: both sides >= 13 syllables admitted at long_threshold
+  long_threshold: 0.82              # (ablation: same quality proxy as 0.85 mid-bucket, large treasure gain)
+  verse_prose_threshold: 0.80       # side-gate: verse<->prose pairs (encoder under-scores them by ~0.02-0.03; 19x underrepresented at 0.85)
+  strategy: "threshold"
+  format: "csv"
+  device: "cuda"
+  max_lines_per_file: 200000
+
+boost:
+  enabled: true                     # post-detection recall boosters (chaining + multi-scale windows)
+  chain_threshold: 0.73             # relaxed in-chain similarity (raised from 0.70 2026-07-14: the audit's
+                                    # only false positives were chain drift at 0.70-0.73; chain cells also
+                                    # now get the min_norm_lev string gate)
+  window_threshold: 0.85            # 2-segment window matching; 47% of window matches invisible at scale 1
+  devices: "cuda:0,cuda:1"          # shard window embedding across both GPUs (exact split, ~2x faster)
+  fp16: true                        # fp16 window encoding: ~2x faster, cosine deltas ~1e-3 (validated on subset)
+
+families:
+  enabled: true                     # passage-family output layer (conservative edges to avoid hairballs)
+  edge_min_sim: 0.90
+
+enriching:
+  input:
+    path: "/data/goody/semantic_output/detection/parallels.csv"
+    format: "csv"
+  output:
+    path: "/data/goody/semantic_output/enriching/parallels_enriched.csv"
+    format: "csv"
+    max_lines_per_file: 0
+    encoding: "utf-16-le"
+  enrichers:
+    - name: "wylie_levenshtein"
+      enabled: true
+      params: {}
+    - name: "template"        # stock-frame detector: shared high-DF frame, swapped content
+      enabled: true           # must run BEFORE mapping_type (is_template feeds the textual rule)
+      params:
+        min_df: 8
+        min_coverage: 0.55
+    - name: "mapping_type"    # calibrated 2026-07-14 on 100 judged audit pairs: 0.657 vs 0.515 for old rule
+      enabled: true
+      params:
+        overlap_textual: 0.55
+        overlap_semantic: 0.40
+        cov_textual: 0.50
+        cov_semantic: 0.35
+        norm_lev_textual: 0.30
+    - name: "semantic_tier"   # reading priority: A = deep paraphrase, B = partial overlap, C = wording-driven
+      enabled: true
+      params:
+        jaccard_a: 0.30
+        min_syl_a: 10
+        jaccard_c: 0.55
+        norm_lev_c: 0.30
+        cov_c: 0.50
+
+# Final stage (always runs; use --skip char_offsets to omit): appends
+# sequence-matching-style char offsets into the EWTS corpus files.
+char_offsets:
+  corpus_dir: "/data/goody/all_txt"   # EWTS .txt files ({File_ID}.txt) the offsets refer to

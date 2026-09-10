@@ -29,9 +29,47 @@ CONCLUDING_EXAMPLES = [
 NEGATIVE_EXAMPLES = [
     "rdzogs sangs rgyas la phyag 'tshal nas// thal mo sbyar ba byas nas ni// spyan sngar 'dug ste 'di skad gsol",
     "khyod la 'dud// sangs rgyas thugs la phyag 'tshal 'dud",
+    "srid pa rgya mtsho mtha' yas kun// kun bzang mchod sprin mchog tu rol",
+    # NyG cluster #22, reviewed ✗ (verse, genuine shared content)
+    "sangs rgyas kun gyi ye shes sku/_/ngang nyid rdo rje chos dbyings las/_/'bar ba'i khro bo mi bzad pa",
+]
+
+# Detected structurally by _is_mantra (calibrated on DW's "m" clusters).
+MANTRA_EXAMPLES = [
+    "oM badzra kro d+ha trai lo kya bi dza ya/",
+    # alphabet recitation
+    "ka kha ga g+ha nga*/_tsa tsha dza dz+ha nya/_Ta Tha Da D+ha Na",
+    # vowel recitation with vocalic r/l
+    "a A/_i I/_u U/_r-i r-I/_l-i l-I/_e ai/_o au/_aM",
+    # pure reduplication, no Sanskrit anchors
+    "ha na ha na/_da ha da ha/_pa tsa pa tsa",
+    # sparse anchors, dense CV run (yamaraja dharani)
+    "ya ma ra dza sa to me ya/_ya me to ru na yo ta ya/_ya ta yo ni ra ya k+She ya",
+    # mantra embedded after Tibetan instruction text
+    "lha yang rung ste bsgral bar bya/_kha thaM kha thaM kha thaM hUM hUM hUM phaT phaT phaT",
+]
+
+# In the scholar-confirmed cluster lists (Derge 2026-07-13, NyG-Rongzom
+# 2026-07-30), so flagged "discovered". Before those lists existed some of
+# these were treated as doctrinal negatives.
+DISCOVERED_EXAMPLES = [
     "de nas byang chub sems dpa' sems dpa' chen po",
-    "byang chub sems dpa' sems dpa' chen po ting nge 'dzin",
     "pa'i/_byang chub sems dpa' sems dpa' chen po rnams",
+    # fuzzy containment: listed phrase inside a longer match, window-clipped
+    "gsol pa dang de bzhin gshegs pa thams cad kyis byin gyis brlabs te",
+    "na med pa yang dag par rdzogs pa'i byang chub tu sems bskyed",
+    # NyG-Rongzom prologue frame (clusters #11/#46/#69), confirmed by DW review
+    "bdud rtsi rgyun gyi ting nge 'dzin la snyoms par zhugs te",
+    # NyG-Rongzom register (top-200 review, 2026-07-30)
+    "rgyud las/_/gleng gzhi'i le'u ste dang po'o//___//de nas bcom ldan 'das dpal kun tu bzang po",
+    "bya ba/_bcom ldan 'das dpal kun tu bzang po la phyag 'tshal lo/",
+    "zhes zhus pa dang/_ston pas 'khor la bka' stsal ba/",
+    "rgya gar gyi mkhan po bi ma la mi tra dang*/_bod kyi lots+tsha ba",
+    # cluster #78: real texts have "gsol to", cluster representative lacks it
+    "'di skad ces gsol to kye kye bcom ldan 'das/",
+    # cluster #94: mid-phrase variants covered by the short core phrases
+    "de nas rdo rje sems dpa' yis dad ldan 'khor la phan don du kun rig ston pa",
+    "de nas rdo rje sems dpa' yis 'dus pa'i 'khor la phan gdags phyir kun rig sems kyi rgyal po",
 ]
 
 
@@ -63,7 +101,36 @@ def test_non_stock_phrases(text):
     assert phrase_type is None
 
 
-def test_long_doctrinal_text_with_embedded_rdzogs_so():
+@pytest.mark.parametrize("text", DISCOVERED_EXAMPLES)
+def test_discovered_stock_phrases(text):
+    is_stock, phrase_type = classify_stock_phrase(text)
+    assert is_stock is True
+    assert phrase_type == "discovered"
+
+
+@pytest.mark.parametrize("text", MANTRA_EXAMPLES)
+def test_mantra_stock_phrases(text):
+    is_stock, phrase_type = classify_stock_phrase(text)
+    assert is_stock is True
+    assert phrase_type == "mantra"
+
+
+def test_sanskrit_names_not_typed_mantra():
+    # Translator colophons and Sanskrit titles structurally resemble mantras;
+    # they must be claimed by the discovered list / skad-du guard first.
+    colophon = "rgya gar gyi mkhan po bi ma la mi tra dang*/_bod kyi lots+tsha ba"
+    assert classify_stock_phrase(colophon) == (True, "discovered")
+    title = "rgya gar skad du/_badzra satwa sha tA k+Sha rA tan tra nA ma/_bod skad du"
+    is_stock, phrase_type = classify_stock_phrase(title)
+    assert phrase_type != "mantra"
+
+
+def test_long_text_with_embedded_rdzogs_so_is_not_concluding():
+    # The embedded "yongs su rdzogs so" must not trigger the concluding
+    # channel (text is over CONCLUDING_MAX_LEN and has no rgyud rdzogs so).
+    # Since the 2026-07-30 NyG review the "ting nge 'dzin la snyoms par
+    # zhugs" prologue frames inside it ARE confirmed stock, so the row is
+    # flagged — but via the discovered channel, not as a colophon.
     text = (
         "shogs rig pa'i yig bris te/_/'byung chen bzhi yi sgra sgrags pas/_/"
         "gsang sngags chos kyi rgyun mi 'chad/_/"
@@ -84,8 +151,8 @@ def test_long_doctrinal_text_with_embedded_rdzogs_so():
         "de nas yang sems dpa'i rdo rje snying po de bzlas brjod rgyun gyi ting nge 'dzin la snyoms par zhugs te 'di skad c"
     )
     is_stock, phrase_type = classify_stock_phrase(text)
-    assert is_stock is False
-    assert phrase_type is None
+    assert is_stock is True
+    assert phrase_type == "discovered"
 
 
 def test_normalize_strips_leading_strokes_only():
@@ -95,7 +162,7 @@ def test_normalize_strips_leading_strokes_only():
 
 def test_classify_match_row_uses_either_side():
     opening = OPENING_EXAMPLES[0]
-    doctrinal = "byang chub sems dpa' sems dpa' chen po ting nge 'dzin"
+    doctrinal = NEGATIVE_EXAMPLES[2]
     is_stock, phrase_type = classify_match_row(opening, doctrinal)
     assert is_stock is True
     assert phrase_type == "opening"

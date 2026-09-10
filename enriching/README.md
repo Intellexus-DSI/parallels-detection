@@ -178,9 +178,9 @@ enrichers:
 
 ## Dependencies
 
-Install from requirements file:
+Install the package (editable):
 
 ```bash
 cd enriching
-pip install -r requirements.txt
+pip install -e .
 ```

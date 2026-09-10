@@ -22,7 +22,15 @@ class BaseEnricher(ABC):
             params: Configuration parameters for this enricher.
         """
         self.params = params or {}
-    
+
+    def fit(self, df) -> None:
+        """Optional corpus-level pre-pass over the full input DataFrame.
+
+        Called once by the pipeline before any enrich() call. Enrichers that
+        need global statistics (e.g. n-gram document frequencies) override
+        this; the default is a no-op.
+        """
+
     @abstractmethod
     def enrich(self, parallel: EnrichedParallel) -> EnrichedParallel:
         """
