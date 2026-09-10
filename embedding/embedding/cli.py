@@ -100,6 +100,12 @@ Examples:
     )
 
     parser.add_argument(
+        '--text-column',
+        type=str,
+        help='Segments CSV column to embed (overrides config)'
+    )
+
+    parser.add_argument(
         '--quiet', '-q',
         action='store_true',
         help='Suppress progress bars'
@@ -152,6 +158,9 @@ Examples:
     
     if parsed_args.mode:
         config.output.mode = parsed_args.mode
+
+    if parsed_args.text_column:
+        config.input.text_column = parsed_args.text_column
 
     if parsed_args.quiet:
         config.embedding.show_progress = False

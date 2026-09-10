@@ -66,8 +66,13 @@ class EnrichingPipeline:
             enricher_class = self.ENRICHER_REGISTRY[enricher_config.name]
             enricher = enricher_class(params=enricher_config.params)
             self.enrichers.append(enricher)
-            
+
             logger.info(f"Initialized enricher: {enricher}")
+
+        # Dependency order: template must precede mapping_type/semantic_tier
+        # (is_template feeds their rules). Stable sort keeps the configured
+        # order within the same rank.
+        self.enrichers.sort(key=lambda e: getattr(e, "ORDER", 50))
     
     def _load_dataframe(self) -> pd.DataFrame:
         """Load the full input file as a DataFrame."""

@@ -182,6 +182,44 @@ class BatchedPipeline:
         # Search
         similarities, indices = index.search(query_embeddings, search_k)
 
+        # Precompute per-column numpy arrays once: per-candidate pandas .iloc
+        # row construction dominated the loop at corpus scale.
+        def col(seg, name, default=""):
+            if name in seg.columns:
+                return seg[name].values
+            return np.full(len(seg), default, dtype=object)
+
+        i_segid = col(index_segments, "segment_id", None)
+        i_fileid = col(index_segments, "File_ID")
+        i_srcid = col(index_segments, "source_file_id")
+        i_tibid = col(index_segments, "File_ID_Tibetan")
+        i_text = col(index_segments, "Segmented_Text")
+        i_ewts = col(index_segments, "Segmented_Text_EWTS")
+        i_startidx = col(index_segments, "Start_Index", None)
+        i_endidx = col(index_segments, "End_Index", None)
+        i_syl = index_segments["_syl"].values
+        i_verse = index_segments["_verse"].values
+        i_stock = index_segments["_stock"].values
+        q_segid = col(query_segments, "segment_id", None)
+        q_fileid = col(query_segments, "File_ID")
+        q_srcid = col(query_segments, "source_file_id")
+        q_tibid = col(query_segments, "File_ID_Tibetan")
+        q_text = col(query_segments, "Segmented_Text")
+        q_ewts = col(query_segments, "Segmented_Text_EWTS")
+        q_startidx = col(query_segments, "Start_Index", None)
+        q_endidx = col(query_segments, "End_Index", None)
+        q_syl = query_segments["_syl"].values
+        q_verse = query_segments["_verse"].values
+        q_stock = query_segments["_stock"].values
+
+        skip_identical = getattr(self.config.matching, "skip_identical", False)
+        is_threshold = self.config.matching.strategy == "threshold"
+        floor = self._retrieval_floor()
+        per_seg_cap = max_per_seg
+        if not is_threshold:  # knn: keep the k nearest surviving targets
+            per_seg_cap = (min(max_per_seg, self.config.matching.k)
+                           if max_per_seg else self.config.matching.k)
+
         # Process results
         for query_local_idx in range(len(query_embeddings)):
             kept = 0
@@ -190,12 +228,14 @@ class BatchedPipeline:
             # Skip formulaic query segments entirely — prose only; verse is
             # exempt (policy 2026-08-11: a formula inside a metrical line is
             # composed text, not boilerplate)
-            if self._formulaic and not query_segments.iloc[query_local_idx].get(
-                "_verse", False
-            ) and self._is_formulaic(
-                query_segments.iloc[query_local_idx].get("Segmented_Text", "")
-            ):
+            if q_stock[query_local_idx]:
                 continue
+
+            qs = q_syl[query_local_idx]
+            qv = q_verse[query_local_idx]
+            qf = q_fileid[query_local_idx]
+            qt = q_text[query_local_idx]
+            qe = q_ewts[query_local_idx]
 
             for j in range(search_k):
                 index_global_idx = int(indices[query_local_idx, j])
@@ -206,83 +246,78 @@ class BatchedPipeline:
                     continue
 
                 # Apply retrieval floor (lowest bar of any active gate)
-                if self.config.matching.strategy == "threshold":
-                    if similarity < self._retrieval_floor():
-                        break  # Sorted by similarity, so we can stop
+                if is_threshold and similarity < floor:
+                    break  # Sorted by similarity, so we can stop
 
-                # Get metadata for the match
-                index_row = index_segments.iloc[index_global_idx]
-                query_row = query_segments.iloc[query_local_idx]
+                tgi = index_global_idx
 
                 # Which gate (if any) admits this candidate
                 admitted_by = "threshold"
-                if self.config.matching.strategy == "threshold":
-                    admitted_by = self._admission(similarity, query_row, index_row)
+                if is_threshold:
+                    admitted_by = self._admission_scalars(
+                        similarity, qs, qv, i_syl[tgi], i_verse[tgi])
                     if admitted_by is None:
                         continue
 
                 # Skip matches from the same file_id
-                if query_row.get("File_ID", "") == index_row.get("File_ID", ""):
+                if qf == i_fileid[tgi]:
                     continue
 
                 # Per-file-pair cap: this target file already has its M matches
-                if per_pair and kept_by_file.get(index_row.get("File_ID", ""), 0) >= per_pair:
+                if per_pair and kept_by_file.get(i_fileid[tgi], 0) >= per_pair:
                     continue
 
                 # Length gate: both sides must carry enough content
                 # (a verse side only needs min_syl_verse — a metrical foot is a full unit)
                 if min_match_syl > 0 and (
-                    query_row.get("_syl", 0) < (
-                        min_syl_verse if query_row.get("_verse", False) else min_match_syl)
-                    or index_row.get("_syl", 0) < (
-                        min_syl_verse if index_row.get("_verse", False) else min_match_syl)
+                    qs < (min_syl_verse if qv else min_match_syl)
+                    or i_syl[tgi] < (min_syl_verse if i_verse[tgi] else min_match_syl)
                 ):
                     continue
 
                 # Skip formulaic targets — prose only (verse exempt, 2026-08-11)
-                if self._formulaic and not index_row.get("_verse", False) \
-                        and self._is_formulaic(index_row.get("Segmented_Text", "")):
+                if i_stock[tgi]:
                     continue
 
                 # Optionally skip lexically-identical matches
-                if getattr(self.config.matching, "skip_identical", False) and self._texts_identical(
-                    query_row.get("Segmented_Text", ""),
-                    index_row.get("Segmented_Text", ""),
-                ):
+                if skip_identical and self._texts_identical(qt, i_text[tgi]):
                     continue
 
                 # String gate: drop near-verbatim matches (keeps paraphrases)
-                if min_norm_lev > 0.0 and self._norm_lev(
-                    query_row.get("Segmented_Text_EWTS", ""),
-                    index_row.get("Segmented_Text_EWTS", ""),
-                ) < min_norm_lev:
+                if min_norm_lev > 0.0 and self._norm_lev(qe, i_ewts[tgi]) < min_norm_lev:
                     continue
 
                 yield ParallelMatch(
-                    segment_a_id=query_row.get("segment_id", str(query_local_idx)),
-                    segment_b_id=index_row.get("segment_id", str(index_global_idx)),
+                    segment_a_id=(
+                        q_segid[query_local_idx]
+                        if q_segid[query_local_idx] is not None
+                        else str(query_local_idx)
+                    ),
+                    segment_b_id=(
+                        i_segid[tgi] if i_segid[tgi] is not None
+                        else str(index_global_idx)
+                    ),
                     similarity=similarity,
-                    file_id_a=query_row.get("File_ID", ""),
-                    file_id_b=index_row.get("File_ID", ""),
-                    source_file_id_a=query_row.get("source_file_id", ""),
-                    source_file_id_b=index_row.get("source_file_id", ""),
-                    file_id_tibetan_a=query_row.get("File_ID_Tibetan", ""),
-                    file_id_tibetan_b=index_row.get("File_ID_Tibetan", ""),
-                    text_tibetan_a=query_row.get("Segmented_Text", ""),
-                    text_tibetan_b=index_row.get("Segmented_Text", ""),
-                    parallel_a=query_row.get("Segmented_Text_EWTS", ""),
-                    parallel_b=index_row.get("Segmented_Text_EWTS", ""),
+                    file_id_a=qf,
+                    file_id_b=i_fileid[tgi],
+                    source_file_id_a=q_srcid[query_local_idx],
+                    source_file_id_b=i_srcid[tgi],
+                    file_id_tibetan_a=q_tibid[query_local_idx],
+                    file_id_tibetan_b=i_tibid[tgi],
+                    text_tibetan_a=qt,
+                    text_tibetan_b=i_text[tgi],
+                    parallel_a=qe,
+                    parallel_b=i_ewts[tgi],
                     admitted_by=admitted_by,
-                    start_index_a=query_row.get("Start_Index"),
-                    end_index_a=query_row.get("End_Index"),
-                    start_index_b=index_row.get("Start_Index"),
-                    end_index_b=index_row.get("End_Index"),
+                    start_index_a=q_startidx[query_local_idx],
+                    end_index_a=q_endidx[query_local_idx],
+                    start_index_b=i_startidx[tgi],
+                    end_index_b=i_endidx[tgi],
                 )
                 kept += 1
                 if per_pair:
-                    tf = index_row.get("File_ID", "")
-                    kept_by_file[tf] = kept_by_file.get(tf, 0) + 1
-                elif max_per_seg and kept >= max_per_seg:
+                    kept_by_file[i_fileid[tgi]] = kept_by_file.get(i_fileid[tgi], 0) + 1
+                elif per_seg_cap and kept >= per_seg_cap:
                     break  # Results are sorted, so the best M matches were kept
 
         # Free query data
@@ -303,9 +338,8 @@ class BatchedPipeline:
         target = max(set(full), key=full.count)
         return target in (7, 9, 11) and sum(c == target for c in full) / len(full) >= 0.7
 
-    @staticmethod
-    def _annotate_segments(segments: pd.DataFrame) -> pd.DataFrame:
-        """Add per-segment syllable counts and verse flags for the side-gates."""
+    def _annotate_segments(self, segments: pd.DataFrame) -> pd.DataFrame:
+        """Add per-segment syllable, verse, and formulaic flags for the side-gates."""
         ewts = segments["Segmented_Text_EWTS"].astype(str)
         segments["_syl"] = ewts.str.replace("/", " ", regex=False).str.split().str.len()
         segments["_verse"] = [BatchedPipeline._is_verse(t) for t in ewts]
@@ -321,12 +355,25 @@ class BatchedPipeline:
         else:
             near_verse = False
         segments["_verse"] = segments["_verse"] | (one_foot & (ends_dd | near_verse))
+        # Formulaic flag precomputed once per load (prose only; verse exempt,
+        # 2026-08-11): per-candidate re-normalization dominated the match loops.
+        if self._formulaic:
+            text = (segments["Segmented_Text"] if "Segmented_Text" in segments.columns
+                    else pd.Series([""] * len(segments), index=segments.index))
+            segments["_stock"] = [
+                (not v) and self._is_formulaic(t)
+                for v, t in zip(segments["_verse"], text)
+            ]
+        else:
+            segments["_stock"] = False
         return segments
 
-    def _admission(self, similarity, q_row, t_row):
-        """Which gate admits this candidate, or None.
+    def _admission_scalars(self, similarity, q_syl, q_verse, t_syl, t_verse):
+        """Which gate admits this candidate, or None — the one gate cascade
+        both matching paths share.
 
-        Main threshold, else long-segment side-gate (both sides long), else
+        Main threshold, else long-segment side-gate (both sides long, active
+        only when long_threshold is set — mirrors _retrieval_floor), else
         verse<->prose side-gate. Returns the provenance tag.
         """
         m = self.config.matching
@@ -334,15 +381,16 @@ class BatchedPipeline:
             return "threshold"
         if (
             m.long_min_syl > 0
+            and m.long_threshold > 0
             and similarity >= m.long_threshold
-            and q_row.get("_syl", 0) >= m.long_min_syl
-            and t_row.get("_syl", 0) >= m.long_min_syl
+            and q_syl >= m.long_min_syl
+            and t_syl >= m.long_min_syl
         ):
             return "long"
         if (
             m.verse_prose_threshold > 0
             and similarity >= m.verse_prose_threshold
-            and bool(q_row.get("_verse", False)) != bool(t_row.get("_verse", False))
+            and bool(q_verse) != bool(t_verse)
         ):
             return "verse"
         return None
@@ -463,12 +511,13 @@ class BatchedPipeline:
         min_match_syl = getattr(self.config.matching, "min_match_syl", 0)
         min_syl_verse = getattr(self.config.matching, "min_match_syl_verse", 0) or min_match_syl
 
-        # search_k: same-file and earlier-file hits occupy result slots before
-        # the later-file filter below, so search deeper than the cross-batch path.
+        # search_k: self, same-file, and earlier-file hits occupy result slots
+        # before the later-file filter below, so search deeper than the
+        # cross-batch path (for knn too — kept matches are capped at k below).
         # The per-file-pair cap needs a deep candidate list — with a shallow one,
         # large files crowd small files out of the retrieval window itself.
         if self.config.matching.strategy == "knn":
-            search_k = self.config.matching.k
+            search_k = min(max(4 * self.config.matching.k, 64), index.ntotal)
         else:
             search_k = min(2048 if per_pair else 256, index.ntotal)
 
@@ -488,12 +537,14 @@ class BatchedPipeline:
         a_endidx = col("End_Index", None)
         a_syl = index_segments["_syl"].values
         a_verse = index_segments["_verse"].values
+        a_stock = index_segments["_stock"].values
 
         m = self.config.matching
         is_threshold = m.strategy == "threshold"
         floor = self._retrieval_floor()
-        use_long = m.long_min_syl > 0 and m.long_threshold > 0
-        use_verse = m.verse_prose_threshold > 0
+        per_seg_cap = max_per_seg
+        if not is_threshold:  # knn: keep the k nearest surviving targets
+            per_seg_cap = min(max_per_seg, m.k) if max_per_seg else m.k
 
         # For each file, query the batch's main index; results are filtered to
         # targets in later files, so each pair is found exactly once.
@@ -517,7 +568,7 @@ class BatchedPipeline:
 
                 # Skip formulaic query segments entirely — prose only
                 # (verse exempt, 2026-08-11)
-                if self._formulaic and not a_verse[qgi] and self._is_formulaic(a_text[qgi]):
+                if a_stock[qgi]:
                     continue
 
                 q_syl = a_syl[qgi]
@@ -544,26 +595,12 @@ class BatchedPipeline:
 
                     tgi = target_global_idx
 
-                    # Which gate (if any) admits this candidate (same logic as
-                    # _admission, on precomputed arrays)
+                    # Which gate (if any) admits this candidate
                     admitted_by = "threshold"
                     if is_threshold:
-                        if similarity >= m.threshold:
-                            admitted_by = "threshold"
-                        elif (
-                            use_long
-                            and similarity >= m.long_threshold
-                            and q_syl >= m.long_min_syl
-                            and a_syl[tgi] >= m.long_min_syl
-                        ):
-                            admitted_by = "long"
-                        elif (
-                            use_verse
-                            and similarity >= m.verse_prose_threshold
-                            and bool(q_verse) != bool(a_verse[tgi])
-                        ):
-                            admitted_by = "verse"
-                        else:
+                        admitted_by = self._admission_scalars(
+                            similarity, q_syl, q_verse, a_syl[tgi], a_verse[tgi])
+                        if admitted_by is None:
                             continue
 
                     # Skip matches from the same file_id
@@ -583,7 +620,7 @@ class BatchedPipeline:
                         continue
 
                     # Skip formulaic targets — prose only (verse exempt, 2026-08-11)
-                    if self._formulaic and not a_verse[tgi] and self._is_formulaic(a_text[tgi]):
+                    if a_stock[tgi]:
                         continue
 
                     # Optionally skip lexically-identical matches
@@ -625,5 +662,5 @@ class BatchedPipeline:
                     kept += 1
                     if per_pair:
                         kept_by_file[a_fileid[tgi]] = kept_by_file.get(a_fileid[tgi], 0) + 1
-                    elif max_per_seg and kept >= max_per_seg:
+                    elif per_seg_cap and kept >= per_seg_cap:
                         break  # Results are sorted, so the best M matches were kept

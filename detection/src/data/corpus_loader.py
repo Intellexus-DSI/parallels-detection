@@ -1,12 +1,15 @@
 """Loader for per-file corpus data (embeddings + segments)."""
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -52,6 +55,14 @@ class CorpusLoader:
 
         self.embedding_dim = meta["embedding_dimension"]
         self.normalized = meta.get("normalized", True)
+        # Legacy dual-layer stores (removed 2026-07-13) hold [lexical | semantic]
+        # concatenated at 2x the metadata dimension; only the semantic half is used.
+        self.dual_layer = meta.get("dual_layer", False)
+        if self.dual_layer:
+            logger.warning(
+                "Legacy dual-layer embeddings store: using the semantic half "
+                "of each %d-dim array", 2 * self.embedding_dim,
+            )
 
         for file_info in meta["files"]:
             file_id = Path(file_info["embeddings_file"]).stem.replace("_embeddings", "")
@@ -97,6 +108,8 @@ class CorpusLoader:
 
         # Load embeddings
         embeddings = np.load(file_info.embeddings_path)
+        if self.dual_layer and embeddings.ndim == 2 and embeddings.shape[1] == 2 * self.embedding_dim:
+            embeddings = embeddings[:, self.embedding_dim:].copy()
         if embeddings.dtype != np.float32:
             embeddings = embeddings.astype(np.float32)
 

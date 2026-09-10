@@ -16,18 +16,12 @@ import os
 import re
 import sys
 
-DOCX_PATH  = "/data/goody/output/stock_phrase_discovery.docx"
-CSV_PATH   = "/data/goody/output/kangyur_tengyur_all_vs_all.csv"
 PREFIX_LEN = 50
 MAX_SYL    = 60
 
-_MARKER = re.compile(r'\[\\\[.*?\\\]\]|@##|@#|\{[^}]*\}')
-_SEP    = re.compile(r'[\s/_]+')
-
-def normalise(text):
-    text = _MARKER.sub(' ', text)
-    text = _SEP.sub(' ', text)
-    return text.strip().lower()
+# Single normalization authority: see stock_phrases._normalise_for_prefix
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from stock_phrases import _normalise_for_prefix as normalise  # noqa: E402
 
 def clean(text):
     return re.sub(r'\[\\\[.*?\\\]\]', '', text).strip()
@@ -341,13 +335,20 @@ def write_note(found, docx_path):
 # -------------------------------------------------------------------------
 
 def main():
-    stock_prefixes = collect_prefixes(CSV_PATH)
-    found = mine_examples(CSV_PATH, stock_prefixes)
+    import argparse
+    ap = argparse.ArgumentParser(
+        description="Annotate the stock-phrase discovery docx with borderline examples")
+    ap.add_argument("csv_path", help="all-vs-all results CSV to mine")
+    ap.add_argument("docx_path", help="output .docx")
+    args = ap.parse_args()
+
+    stock_prefixes = collect_prefixes(args.csv_path)
+    found = mine_examples(args.csv_path, stock_prefixes)
 
     total = sum(len(v) for v in found.values())
     print(f"Found {total} borderline examples across {len(found)} categories")
 
-    write_note(found, DOCX_PATH)
+    write_note(found, args.docx_path)
 
 if __name__ == '__main__':
     main()

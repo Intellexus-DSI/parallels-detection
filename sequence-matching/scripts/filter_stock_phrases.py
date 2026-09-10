@@ -27,13 +27,9 @@ TOP_CANDIDATES = 150  # how many prefix clusters to treat as stock
 # text normalisation (same as discover_stock_phrases.py)
 # ---------------------------------------------------------------------------
 
-_MARKER = re.compile(r'\[\\\[.*?\\\]\]|@##|@#|\{[^}]*\}')
-_SEP    = re.compile(r'[\s/_]+')
-
-def normalise(text: str) -> str:
-    text = _MARKER.sub(' ', text)
-    text = _SEP.sub(' ', text)
-    return text.strip().lower()
+# Single normalization authority: see stock_phrases._normalise_for_prefix
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from stock_phrases import _normalise_for_prefix as normalise  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

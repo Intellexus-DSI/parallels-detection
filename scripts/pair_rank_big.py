@@ -19,6 +19,7 @@ a random draw of the population and per-shard percentiles are comparable.
 Usage: identical to pair_rank.py, plus --max-pop (default 6000), --seed.
 """
 import argparse
+import bisect
 import csv
 import glob
 import math
@@ -32,43 +33,10 @@ import numpy as np
 
 csv.field_size_limit(10 ** 8)
 
-try:
-    from rapidfuzz.distance import Levenshtein as _RF
-except ImportError:
-    _RF = None
-
-
-def toks(t):
-    return [x for x in str(t).replace("/", " ").split() if re.search(r"[a-z']", x)]
-
-
-def lev(a, b):
-    if _RF is not None:
-        return _RF.distance(a, b)
-    prev = list(range(len(b) + 1))
-    for x, ta in enumerate(a, 1):
-        cur = [x]
-        for y, tb in enumerate(b, 1):
-            cur.append(min(prev[y] + 1, cur[-1] + 1, prev[y - 1] + (ta != tb)))
-        prev = cur
-    return prev[-1]
-
-
-def pct_ranks(vals):
-    v = np.asarray(vals, float)
-    order = np.argsort(np.argsort(v, kind="mergesort"), kind="mergesort")
-    return (order + 0.5) / len(v)
-
-
-def index_stores(dirs):
-    paths = {}
-    for d in dirs:
-        for f in sorted(glob.glob(os.path.join(d, "line_*_segments.csv"))):
-            with open(f, encoding="utf-8") as fh:
-                first = next(csv.DictReader(fh), None)
-            if first and first["File_ID"] not in paths:
-                paths[first["File_ID"]] = f
-    return paths
+# Scoring-feature helpers are shared with pair_rank.py — the two scripts must
+# rank identically, so the code lives in one place.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pair_rank import index_stores, lev, pct_ranks, toks  # noqa: E402
 
 
 class Store:
@@ -234,7 +202,8 @@ def main():
         wrA, wsimsA = stats_vs_pop(WUA, WPB)
         wrB, wsimsB = stats_vs_pop(WUB, WPA)
 
-        pts = bypair[(fa, fb)]
+        pts = sorted(bypair[(fa, fb)])
+        pts_a = [p[0] for p in pts]
         for i in idxs:
             r = rows[i]
             ia_e = A["idmap"][r["segment_a_id"]]
@@ -251,11 +220,16 @@ def main():
             feats["pct_min"][i] = min(1 - ra / n_b, 1 - rb / n_a)
             feats["hub"][i] = -math.log(1 + max(
                 aloc[(fa, fb, r["_ia"])], bloc[(fa, fb, r["_ib"])]))
+            # bisect to the |px - ia| <= 8 window: the full-pts scan was
+            # O(P^2) per file pair
+            ia0, ib0 = r["_ia"], r["_ib"]
+            lo = bisect.bisect_left(pts_a, ia0 - 8)
+            hi = bisect.bisect_right(pts_a, ia0 + 8)
             feats["diag"][i] = sum(
-                1 for (px, py) in pts
-                if (px, py) != (r["_ia"], r["_ib"])
-                and abs(px - r["_ia"]) <= 8 and abs(py - r["_ib"]) <= 8
-                and abs((px - r["_ia"]) - (py - r["_ib"])) <= 4)
+                1 for (px, py) in pts[lo:hi]
+                if (px, py) != (ia0, ib0)
+                and abs(py - ib0) <= 8
+                and abs((px - ia0) - (py - ib0)) <= 4)
             ta, tb = toks(r["parallel_a"]), toks(r["parallel_b"])
             d = lev(ta, tb) if ta and tb else max(len(ta), len(tb))
             sim_lev_max = 1 - d / max(len(ta), len(tb)) if (ta or tb) else 0

@@ -45,13 +45,10 @@ TOP_GROUPS        = 150  # max candidate groups to include in the doc
 # text normalisation
 # ---------------------------------------------------------------------------
 
-_MARKER = re.compile(r'\[\\\[.*?\\\]\]|@##|@#|\{[^}]*\}')
-_SEP    = re.compile(r'[\s/_]+')
-
-def normalise(text: str) -> str:
-    text = _MARKER.sub(' ', text)
-    text = _SEP.sub(' ', text)
-    return text.strip().lower()
+# Single normalization authority: runtime containment (stock_phrases.py),
+# discovery, filtering, and the docx annotator must all normalize identically.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from stock_phrases import _normalise_for_prefix as normalise  # noqa: E402
 
 def syllable_count(text: str) -> int:
     return len([t for t in re.split(r'[\s/]+', text.strip()) if t])

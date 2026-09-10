@@ -27,6 +27,7 @@ Usage:
       [--stock sequence-matching/stock_phrase_prefixes.txt]
 """
 import argparse
+import bisect
 import csv
 import glob
 import math
@@ -192,7 +193,8 @@ def main():
         wa, wb = abtt(A["win"], B["win"], 10)
         _, CW = csls_mats(wa, wb)
         n_a, n_b = S.shape
-        pts = bypair[(fa, fb)]
+        pts = sorted(bypair[(fa, fb)])
+        pts_a = [p[0] for p in pts]
         for i in idxs:
             r = rows[i]
             ia_e = A["idmap"][r["segment_a_id"]]
@@ -206,11 +208,16 @@ def main():
             feats["pct_min"][i] = min(1 - ra / n_b, 1 - rb / n_a)
             feats["hub"][i] = -math.log(1 + max(
                 aloc[(fa, fb, r["_ia"])], bloc[(fa, fb, r["_ib"])]))
+            # bisect to the |pa - ia| <= 8 window: the full-pts scan was
+            # O(P^2) per file pair
+            ia0, ib0 = r["_ia"], r["_ib"]
+            lo = bisect.bisect_left(pts_a, ia0 - 8)
+            hi = bisect.bisect_right(pts_a, ia0 + 8)
             feats["diag"][i] = sum(
-                1 for (pa, pb) in pts
-                if (pa, pb) != (r["_ia"], r["_ib"])
-                and abs(pa - r["_ia"]) <= 8 and abs(pb - r["_ib"]) <= 8
-                and abs((pa - r["_ia"]) - (pb - r["_ib"])) <= 4)
+                1 for (pa, pb) in pts[lo:hi]
+                if (pa, pb) != (ia0, ib0)
+                and abs(pb - ib0) <= 8
+                and abs((pa - ia0) - (pb - ib0)) <= 4)
             # lexical features
             ta, tb = toks(r["parallel_a"]), toks(r["parallel_b"])
             d = lev(ta, tb) if ta and tb else max(len(ta), len(tb))

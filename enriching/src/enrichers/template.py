@@ -39,6 +39,10 @@ class TemplateEnricher(BaseEnricher):
     is_template=False.
     """
 
+    # is_template feeds mapping_type's and semantic_tier's rules, so this
+    # enricher must run before them regardless of configured order.
+    ORDER = 10
+
     DEFAULT_PARAMS = {
         "min_df": 8,          # shared n-grams must appear in >= this many distinct texts
         "min_coverage": 0.55,  # frame n-grams must cover >= this fraction of BOTH sides

@@ -56,7 +56,6 @@ def run_segmentation(config: dict, root_dir: Path) -> int:
     logging.info("=" * 60)
 
     seg_config = config.get("segmentation", {})
-    emb_config = config.get("embedding", {})
     input_file = root_dir / seg_config.get("input_file", "data/input.jsonl")
     output_dir = root_dir / seg_config.get("output_dir", "segmentation/output")
 
@@ -94,10 +93,6 @@ def run_segmentation(config: dict, root_dir: Path) -> int:
     if workers > 1:
         cmd.extend(["--workers", str(workers)])
 
-    # Use model from embedding section for token length calculation
-    if emb_config.get("model"):
-        cmd.extend(["--embedding-model", emb_config["model"]])
-
     return run_command(cmd, cwd=root_dir / "segmentation")
 
 
@@ -122,10 +117,13 @@ def run_embedding(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "embedding.cli",
         "--input-dir", str(input_dir),
         "--output-dir", str(output_dir),
-        "--model", emb_config.get("model", "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"),
+        "--model", emb_config.get("model", DEFAULT_EMBED_MODEL),
         "--batch-size", str(emb_config.get("batch_size", 32)),
         "--mode", emb_config.get("mode", "per_line"),
     ]
+
+    if emb_config.get("text_column"):
+        cmd.extend(["--text-column", emb_config["text_column"]])
 
     if emb_config.get("device"):
         cmd.extend(["--device", emb_config["device"]])
@@ -200,6 +198,48 @@ def run_detection(config: dict, root_dir: Path) -> int:
     return run_command(cmd, cwd=root_dir / "detection")
 
 
+DEFAULT_EMBED_MODEL = "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
+
+
+def _derived_path(path: Path, suffix: str) -> Path:
+    """parallels.csv + '_boosted' -> parallels_boosted.csv."""
+    return path.with_name(path.stem + suffix + path.suffix)
+
+
+def resolve_detection_input(config: dict, root_dir: Path,
+                            through=("boost", "core_trim"),
+                            start: Path = None) -> Path:
+    """Return the pairs CSV a downstream stage should read.
+
+    Combines detection's chunked output (parallels_000.csv, ...) into the
+    un-suffixed file when only chunks exist, then follows the enabled stage
+    derivatives (_boosted, _trimmed) — skipping a derivative older than its
+    base so a stale file from an earlier run is never silently consumed.
+    """
+    det_config = config.get("detection", {})
+    base = Path(start) if start is not None else (
+        root_dir / det_config.get("output_path", "detection/output/parallels.csv"))
+    if not base.exists():
+        chunks = sorted(base.parent.glob(f"{base.stem}_[0-9][0-9][0-9]{base.suffix}"))
+        if chunks:
+            logging.info(f"Combining {len(chunks)} detection chunks into {base.name}")
+            combine_chunk_files(base.parent, base.stem, base.suffix, base.parent)
+    path = base
+    suffix_of = {"boost": "_boosted", "core_trim": "_trimmed"}
+    for stage_key in through:
+        if not config.get(stage_key, {}).get("enabled", False):
+            continue
+        cand = _derived_path(path, suffix_of[stage_key])
+        if not cand.exists():
+            continue
+        if base.exists() and cand.stat().st_mtime < base.stat().st_mtime:
+            logging.warning(
+                f"{cand.name} is older than {base.name} — ignoring the stale derivative")
+            continue
+        path = cand
+    return path
+
+
 def run_boost(config: dict, root_dir: Path) -> int:
     """Run the recall-booster stage (chaining + multi-scale windows)."""
     logging.info("=" * 60)
@@ -209,8 +249,8 @@ def run_boost(config: dict, root_dir: Path) -> int:
     det_config = config.get("detection", {})
     boost_config = config.get("boost", {})
     data_dir = root_dir / det_config.get("data_dir", "embedding/output/embeddings_by_line")
-    det_out = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
-    out_path = Path(str(det_out).replace(".csv", "_boosted.csv"))
+    det_out = resolve_detection_input(config, root_dir, through=())
+    out_path = _derived_path(det_out, "_boosted")
 
     if not det_out.exists():
         logging.error(f"Detection output not found: {det_out}")
@@ -225,10 +265,11 @@ def run_boost(config: dict, root_dir: Path) -> int:
         "--chain-threshold", str(boost_config.get("chain_threshold", 0.70)),
         "--window-threshold", str(boost_config.get("window_threshold", 0.0)),
         "--threshold", str(det_config.get("threshold", 0.85)),
-        "--min-norm-lev", str(det_config.get("min_norm_lev", 0.25)),
+        # Unset = gate off, matching run_detection's treatment of the same key
+        "--min-norm-lev", str(det_config.get("min_norm_lev", 0.0)),
         "--min-match-syl", str(det_config.get("min_match_syl", 0)),
         "--min-match-syl-verse", str(det_config.get("min_match_syl_verse", 0)),
-        "--model", config.get("embedding", {}).get("model", "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"),
+        "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL),
     ]
     if det_config.get("device"):
         cmd.extend(["--device", det_config["device"]])
@@ -247,12 +288,8 @@ def run_core_trim(config: dict, root_dir: Path) -> int:
 
     det_config = config.get("detection", {})
     trim_config = config.get("core_trim", {})
-    in_path = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
-    if config.get("boost", {}).get("enabled", False):
-        boosted = Path(str(in_path).replace(".csv", "_boosted.csv"))
-        if boosted.exists():
-            in_path = boosted
-    out_path = Path(str(in_path).replace(".csv", "_trimmed.csv"))
+    in_path = resolve_detection_input(config, root_dir, through=("boost",))
+    out_path = _derived_path(in_path, "_trimmed")
 
     if not in_path.exists():
         logging.error(f"Core-trim input not found: {in_path}")
@@ -263,7 +300,7 @@ def run_core_trim(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "src.core_trim2",
         "--input", str(in_path),
         "--output", str(out_path),
-        "--model", config.get("embedding", {}).get("model", "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"),
+        "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL),
         "--line-floor", str(trim_config.get("line_floor", 0.55)),
         "--batch-size", str(trim_config.get("batch_size", 256)),
     ]
@@ -291,12 +328,8 @@ def run_regions(config: dict, root_dir: Path) -> int:
 
     det_config = config.get("detection", {})
     reg_config = config.get("regions", {})
-    in_path = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
-    if config.get("boost", {}).get("enabled", False):
-        boosted = Path(str(in_path).replace(".csv", "_boosted.csv"))
-        if boosted.exists():
-            in_path = boosted
-    out_path = Path(str(in_path).replace(".csv", "_regions.csv"))
+    in_path = resolve_detection_input(config, root_dir, through=("boost",))
+    out_path = _derived_path(in_path, "_regions")
 
     if not in_path.exists():
         logging.error(f"Regions input not found: {in_path}")
@@ -359,11 +392,15 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
         return 0
 
     seg_config = config.get("segmentation", {})
-    mode = "overlapping" if seg_config.get("use_overlapping") else "exclusive"
-    segments_csv = root_dir / co_config.get(
-        "segments_csv",
-        f"segmentation/output/{mode}/Full_Files/All_Segments.csv",
-    )
+    # Same default as run_segmentation, so both stages agree when the key is omitted
+    mode = "overlapping" if seg_config.get("use_overlapping", True) else "exclusive"
+    if co_config.get("segments_csv"):
+        segments_csv = root_dir / co_config["segments_csv"]
+    else:
+        seg_out = Path(seg_config.get("output_dir", "segmentation/output"))
+        if not seg_out.is_absolute():
+            seg_out = root_dir / seg_out
+        segments_csv = seg_out / mode / "Full_Files" / "All_Segments.csv"
     if not segments_csv.exists():
         logging.error(f"Segments CSV not found: {segments_csv}")
         return 1
@@ -404,15 +441,11 @@ def run_enriching(config: dict, root_dir: Path) -> int:
     logging.info("=" * 60)
 
     enr_config = config.get("enriching", {})
-    input_path = root_dir / enr_config.get("input", {}).get("path", "detection/output/parallels.csv")
-    if config.get("boost", {}).get("enabled", False):
-        boosted = Path(str(input_path).replace(".csv", "_boosted.csv"))
-        if boosted.exists():
-            input_path = boosted
-    if config.get("core_trim", {}).get("enabled", False):
-        trimmed = Path(str(input_path).replace(".csv", "_trimmed.csv"))
-        if trimmed.exists():
-            input_path = trimmed
+    enr_in = enr_config.get("input", {}).get("path")
+    input_path = resolve_detection_input(
+        config, root_dir, through=("boost", "core_trim"),
+        start=(root_dir / enr_in) if enr_in else None,
+    )
     output_path = root_dir / enr_config.get("output", {}).get("path", "enriching/output/parallels_enriched.csv")
 
     if not input_path.exists():
@@ -423,16 +456,7 @@ def run_enriching(config: dict, root_dir: Path) -> int:
     # Ensure output directory exists
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Resolve embeddings_dir for mapping_type (relative to root)
-    enrichers_raw = enr_config.get("enrichers", [])
-    enrichers_cfg = []
-    for ec in enrichers_raw:
-        ec = dict(ec)
-        params = dict(ec.get("params", {}))
-        if "embeddings_dir" in params:
-            params["embeddings_dir"] = str(root_dir / params["embeddings_dir"])
-        ec["params"] = params
-        enrichers_cfg.append(ec)
+    enrichers_cfg = [dict(ec) for ec in enr_config.get("enrichers", [])]
 
     # Write temp config so enricher params (e.g. embeddings_dir) are passed
     enr_cfg = {

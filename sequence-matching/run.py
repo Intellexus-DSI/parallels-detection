@@ -4,7 +4,7 @@ import os
 import re
 import itertools
 import time
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 import yaml
@@ -158,37 +158,39 @@ def encode_syllable_sequences(syllables_a, syllables_b, token_to_char):
     return dense_a, dense_b
 
 
-def _syllable_k_to_dense_k(k: int, token_mode: str) -> int:
-    """Convert syllable k-mer size to encoded dense-string k-mer size."""
-    if token_mode == "syllable":
-        return k * 2  # each syllable encodes to two PUA chars
-    return k
-
-
 def _syllable_units_to_dense(units: int, token_mode: str) -> int:
-    """Convert syllable counts (gap/extend) to encoded dense-string units."""
+    """Convert syllable units (k-mer size, gap, extend) to dense-string units."""
     if token_mode == "syllable":
-        return units * 2
+        return units * 2  # each syllable encodes to two PUA chars
     return units
 
 
-def prepare_dense_sequences(text_a, text_b, token_mode="char", strip_chars=""):
+def prepare_dense_sequences(text_a, text_b, token_mode="char", strip_chars="",
+                            prep_a=None, prep_b=None):
     """
     Prepare dense alignment strings and coordinate maps for both texts.
 
     token_mode:
       - "char": align Latin characters (legacy)
       - "syllable": align EWTS syllable tokens
+
+    prep_a/prep_b: optional precomputed per-file tokenization (see _prep_for),
+    so drivers comparing many pairs tokenize each file once, not once per pair.
+    Only the joint PUA encoding is inherently per-pair.
     """
     if token_mode == "syllable":
-        syllables_a, map_a = build_syllable_alignment_map(text_a, strip_chars=strip_chars)
-        syllables_b, map_b = build_syllable_alignment_map(text_b, strip_chars=strip_chars)
+        syllables_a, map_a = prep_a if prep_a is not None else build_syllable_alignment_map(
+            text_a, strip_chars=strip_chars)
+        syllables_b, map_b = prep_b if prep_b is not None else build_syllable_alignment_map(
+            text_b, strip_chars=strip_chars)
         token_to_char = build_syllable_encoding(syllables_a, syllables_b)
         dense_a, dense_b = encode_syllable_sequences(syllables_a, syllables_b, token_to_char)
         return dense_a, dense_b, map_a, map_b, "syllable", syllables_a, syllables_b
 
-    dense_a, map_a = build_alignment_map(text_a, strip_chars=strip_chars)
-    dense_b, map_b = build_alignment_map(text_b, strip_chars=strip_chars)
+    dense_a, map_a = prep_a if prep_a is not None else build_alignment_map(
+        text_a, strip_chars=strip_chars)
+    dense_b, map_b = prep_b if prep_b is not None else build_alignment_map(
+        text_b, strip_chars=strip_chars)
     return dense_a, dense_b, map_a, map_b, "char", None, None
 
 
@@ -476,10 +478,11 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
                     min_score=15.0, max_iterations=100,
                     seed_k=15, seed_max_gap=100, seed_extend=200,
                     seed_max_kmer_hits=None, strip_chars="", token_mode="syllable",
-                    quiet=False):
+                    quiet=False, prep_a=None, prep_b=None):
 
     dense_a, dense_b, map_a, map_b, token_mode, syllables_a, syllables_b = prepare_dense_sequences(
         text_a, text_b, token_mode=token_mode, strip_chars=strip_chars,
+        prep_a=prep_a, prep_b=prep_b,
     )
     unit = "syllables" if token_mode == "syllable" else "chars"
 
@@ -487,7 +490,7 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
         print(f"Text A: {len(text_a)} original -> {len(dense_a)} dense {unit}")
         print(f"Text B: {len(text_b)} original -> {len(dense_b)} dense {unit}")
         print("Finding seeds...")
-    dense_k = _syllable_k_to_dense_k(seed_k, token_mode)
+    dense_k = _syllable_units_to_dense(seed_k, token_mode)
     seeds = find_seeds(dense_a, dense_b, k=dense_k, max_kmer_hits=seed_max_kmer_hits)
     if not quiet:
         print(f"Found {len(seeds)} seed hits")
@@ -534,8 +537,10 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
         region_b = dense_b[sb:eb]
 
         if token_mode == "syllable":
-            region_tokens_a = syllables_a[sa // 2: ea // 2]
-            region_tokens_b = syllables_b[sb // 2: eb // 2]
+            # (end + 1) // 2 keeps the final syllable when the dense region
+            # end lands on an odd offset (seeds can start mid-encoding)
+            region_tokens_a = syllables_a[sa // 2: (ea + 1) // 2]
+            region_tokens_b = syllables_b[sb // 2: (eb + 1) // 2]
             region_matches = align_token_region(
                 region_tokens_a, region_tokens_b, aligner,
                 min_score=min_score,
@@ -615,7 +620,8 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
 def smith_waterman_waterfall(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
                              open_gap_score=-1.0, extend_gap_score=-1.0,
                              min_score=15.0, max_iterations=100,
-                             strip_chars="", token_mode="syllable", quiet=False):
+                             strip_chars="", token_mode="syllable", quiet=False,
+                             prep_a=None, prep_b=None):
     aligner = PairwiseAligner()
     aligner.mode = 'local'
     aligner.match_score = match_score
@@ -626,8 +632,15 @@ def smith_waterman_waterfall(text_a, text_b, match_score=1.0, mismatch_score=-1.
     matches = []
     dense_a, dense_b, map_a, map_b, token_mode, _syllables_a, _syllables_b = prepare_dense_sequences(
         text_a, text_b, token_mode=token_mode, strip_chars=strip_chars,
+        prep_a=prep_a, prep_b=prep_b,
     )
     unit = "syllables" if token_mode == "syllable" else "chars"
+
+    if token_mode == "syllable":
+        # Expand to a per-dense-char coord map (two PUA chars per syllable) so
+        # the positional mask/filter logic below indexes it directly.
+        map_a = [map_a[j // 2] for j in range(len(dense_a))]
+        map_b = [map_b[j // 2] for j in range(len(dense_b))]
 
     if not quiet:
         print(f"Text A: {len(text_a)} original chars -> {len(dense_a)} alignment {unit}")
@@ -665,12 +678,19 @@ def smith_waterman_waterfall(text_a, text_b, match_score=1.0, mismatch_score=-1.
         dense_start_a, dense_end_a = ranges_a[0][0], ranges_a[-1][1]
         dense_start_b, dense_end_b = ranges_b[0][0], ranges_b[-1][1]
 
-        orig_start_a, orig_end_a = dense_range_to_original(
-            iter_map_a, dense_start_a, dense_end_a, token_mode=token_mode,
-        )
-        orig_start_b, orig_end_b = dense_range_to_original(
-            iter_map_b, dense_start_b, dense_end_b, token_mode=token_mode,
-        )
+        if token_mode == "syllable":
+            # iter_map_* entries are per-dense-char (start, end) syllable coords
+            orig_start_a = iter_map_a[dense_start_a][0]
+            orig_end_a = iter_map_a[dense_end_a - 1][1]
+            orig_start_b = iter_map_b[dense_start_b][0]
+            orig_end_b = iter_map_b[dense_end_b - 1][1]
+        else:
+            orig_start_a, orig_end_a = dense_range_to_original(
+                iter_map_a, dense_start_a, dense_end_a, token_mode="char",
+            )
+            orig_start_b, orig_end_b = dense_range_to_original(
+                iter_map_b, dense_start_b, dense_end_b, token_mode="char",
+            )
 
         match_seg_a = text_a[orig_start_a:orig_end_a]
         match_seg_b = text_b[orig_start_b:orig_end_b]
@@ -702,13 +722,37 @@ def _init_compare_worker(documents, worker_config):
     _WORKER_STATE["config"] = worker_config
 
 
-def _matches_to_rows(file_a, file_b, matches):
+def _prep_for(name, text, token_mode, strip_chars):
+    """Per-file tokenization, cached in the worker: without it an all-vs-all
+    run re-tokenizes every file once per pair. Small LRU — entries scale with
+    text size, and pair iteration keeps one side hot."""
+    cache = _WORKER_STATE.get("prep_cache")
+    if cache is None:
+        cache = _WORKER_STATE["prep_cache"] = OrderedDict()
+    entry = cache.get(name)
+    if entry is None:
+        if token_mode == "syllable":
+            entry = build_syllable_alignment_map(text, strip_chars=strip_chars)
+        else:
+            entry = build_alignment_map(text, strip_chars=strip_chars)
+        cache[name] = entry
+        if len(cache) > 32:
+            cache.popitem(last=False)
+    else:
+        cache.move_to_end(name)
+    return entry
+
+
+def _matches_to_rows(file_a, file_b, matches, classify=True):
     rows = []
     for score, text_a, text_b, start_a, end_a, start_b, end_b in matches:
-        is_stock, phrase_type = classify_match_row(text_a, text_b)
-        # "mantra" is reported as its own flag, mutually exclusive with
-        # stock_phrase (classify runs the mantra check only on non-stock text).
-        is_mantra = phrase_type == "mantra"
+        if classify:
+            is_stock, phrase_type = classify_match_row(text_a, text_b)
+            # "mantra" is reported as its own flag, mutually exclusive with
+            # stock_phrase (classify runs the mantra check only on non-stock text).
+            is_mantra = phrase_type == "mantra"
+        else:
+            is_stock, phrase_type, is_mantra = False, None, False
         rows.append({
             "file_a": file_a,
             "file_b": file_b,
@@ -733,6 +777,12 @@ def _compare_pair(pair):
     documents = _WORKER_STATE["documents"]
     cfg = _WORKER_STATE["config"]
 
+    quiet = cfg.get("quiet", True)
+    if not quiet:
+        print(f"\n--- {file_a} vs {file_b} ---")
+    prep_a = _prep_for(file_a, documents[file_a], cfg["token_mode"], cfg["strip_chars"])
+    prep_b = _prep_for(file_b, documents[file_b], cfg["token_mode"], cfg["strip_chars"])
+
     if cfg["mode"] == "seed":
         matches = seed_and_extend(
             documents[file_a],
@@ -749,7 +799,9 @@ def _compare_pair(pair):
             seed_max_kmer_hits=cfg["seed_max_kmer_hits"],
             strip_chars=cfg["strip_chars"],
             token_mode=cfg["token_mode"],
-            quiet=True,
+            quiet=quiet,
+            prep_a=prep_a,
+            prep_b=prep_b,
         )
     else:
         matches = smith_waterman_waterfall(
@@ -763,50 +815,13 @@ def _compare_pair(pair):
             max_iterations=cfg["max_iterations"],
             strip_chars=cfg["strip_chars"],
             token_mode=cfg["token_mode"],
-            quiet=True,
-        )
-
-    return _matches_to_rows(file_a, file_b, matches)
-
-
-def _compare_pair_serial(file_a, file_b, documents, args, algo, seed_k, seed_max_gap,
-                         seed_extend, seed_max_kmer_hits, strip_chars, token_mode,
-                         quiet=False):
-    if not quiet:
-        print(f"\n--- {file_a} vs {file_b} ---")
-    if args.mode == "seed":
-        matches = seed_and_extend(
-            documents[file_a],
-            documents[file_b],
-            match_score=algo["match_score"],
-            mismatch_score=algo["mismatch_score"],
-            open_gap_score=algo["open_gap_score"],
-            extend_gap_score=algo["extend_gap_score"],
-            min_score=algo["min_score"],
-            max_iterations=algo["max_iterations"],
-            seed_k=seed_k,
-            seed_max_gap=seed_max_gap,
-            seed_extend=seed_extend,
-            seed_max_kmer_hits=seed_max_kmer_hits,
-            strip_chars=strip_chars,
-            token_mode=token_mode,
             quiet=quiet,
+            prep_a=prep_a,
+            prep_b=prep_b,
         )
-    else:
-        matches = smith_waterman_waterfall(
-            documents[file_a],
-            documents[file_b],
-            match_score=algo["match_score"],
-            mismatch_score=algo["mismatch_score"],
-            open_gap_score=algo["open_gap_score"],
-            extend_gap_score=algo["extend_gap_score"],
-            min_score=algo["min_score"],
-            max_iterations=algo["max_iterations"],
-            strip_chars=strip_chars,
-            token_mode=token_mode,
-            quiet=quiet,
-        )
-    return _matches_to_rows(file_a, file_b, matches)
+
+    return _matches_to_rows(file_a, file_b, matches,
+                            classify=cfg.get("stock_phrase_detection", True))
 
 
 class ProgressFile:
@@ -870,9 +885,8 @@ def _format_duration(seconds):
 class ResultCsvWriter:
     """Append match rows to CSV as pairs complete, without holding all results in RAM."""
 
-    def __init__(self, path, stock_phrase_detection=True):
+    def __init__(self, path):
         self.path = path
-        self.stock_phrase_detection = stock_phrase_detection
         self.count = 0
         parent = os.path.dirname(path)
         if parent:
@@ -884,11 +898,6 @@ class ResultCsvWriter:
     def write_rows(self, rows):
         if not rows:
             return
-        if not self.stock_phrase_detection:
-            for row in rows:
-                row["stock_phrase"] = False
-                row["mantra"] = False
-                row["stock_phrase_type"] = ""
         self._writer.writerows(rows)
         self.count += len(rows)
 
@@ -989,10 +998,7 @@ def main():
         print(f"Progress file: {progress_path}")
 
     all_matches = [] if not incremental_csv else None
-    result_writer = (
-        ResultCsvWriter(output_path, stock_phrase_detection=stock_phrase_detection)
-        if incremental_csv else None
-    )
+    result_writer = ResultCsvWriter(output_path) if incremental_csv else None
     progress = ProgressFile(progress_path, len(pairs)) if progress_path else None
     worker_config = {
         "mode": args.mode,
@@ -1008,15 +1014,14 @@ def main():
         "seed_max_kmer_hits": seed_max_kmer_hits,
         "strip_chars": strip_chars,
         "token_mode": token_mode,
+        "stock_phrase_detection": stock_phrase_detection,
+        "quiet": True,
     }
 
     if workers == 1:
+        _init_compare_worker(documents, dict(worker_config, quiet=bool(progress)))
         for file_a, file_b in pairs:
-            rows = _compare_pair_serial(
-                file_a, file_b, documents, args, algo,
-                seed_k, seed_max_gap, seed_extend, seed_max_kmer_hits, strip_chars, token_mode,
-                quiet=bool(progress),
-            )
+            rows = _compare_pair((file_a, file_b))
             if result_writer:
                 result_writer.write_rows(rows)
             else:
@@ -1053,11 +1058,6 @@ def main():
         print(f"\nWrote {result_writer.count} results to {output_path}")
     else:
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        if not stock_phrase_detection:
-            for row in all_matches:
-                row["stock_phrase"] = False
-                row["mantra"] = False
-                row["stock_phrase_type"] = ""
         df = pd.DataFrame(all_matches, columns=RESULT_COLUMNS)
         df = df.sort_values(["file_a", "file_b", "start_a"], ignore_index=True)
         df.to_csv(output_path, index=False)

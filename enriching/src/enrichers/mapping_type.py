@@ -83,6 +83,7 @@ def classify_mapping_type(
     cov_textual: float = 0.50,
     cov_semantic: float = 0.35,
     norm_lev_textual: float = 0.30,
+    run_cov: float = None,
 ) -> str:
     """
     Classify parallel as 'textual', 'semantic', or 'uncertain' from surface
@@ -112,7 +113,8 @@ def classify_mapping_type(
     content_b = _get_content_tokens(tokens_b)
 
     unigram_overlap = _content_overlap_ratio(set(content_a), set(content_b))
-    run_cov = shared_run_coverage(tokens_a, tokens_b)
+    if run_cov is None:
+        run_cov = shared_run_coverage(tokens_a, tokens_b)
 
     max_syllables = max(len(tokens_a), len(tokens_b)) or 1
     normalized_lev = syllable_distance / max_syllables
@@ -154,6 +156,11 @@ class MappingTypeEnricher(BaseEnricher):
         super().__init__(params)
         for key, default in self.DEFAULT_PARAMS.items():
             setattr(self, key, self.params.get(key, default))
+        unknown = sorted(set(self.params) - set(self.DEFAULT_PARAMS))
+        if unknown:
+            logger.warning(
+                "mapping_type: ignoring unknown params %s (the dual-layer-era "
+                "params were removed 2026-07-13)", unknown)
 
     def enrich(self, parallel: EnrichedParallel) -> EnrichedParallel:
         """Add mapping_type: 'textual', 'semantic', or 'uncertain'."""
@@ -165,6 +172,10 @@ class MappingTypeEnricher(BaseEnricher):
         if syllable_dist is None:
             syllable_dist = calculate_wylie_syllable_distance(text_a, text_b)
 
+        # Computed once here and passed in — the n-gram coverage scan is the
+        # dominant per-pair cost, and classify would otherwise recompute it.
+        run_cov = shared_run_coverage(_tokenize_wylie(text_a), _tokenize_wylie(text_b))
+
         mapping_type = classify_mapping_type(
             text_a,
             text_b,
@@ -175,12 +186,11 @@ class MappingTypeEnricher(BaseEnricher):
             cov_textual=self.cov_textual,
             cov_semantic=self.cov_semantic,
             norm_lev_textual=self.norm_lev_textual,
+            run_cov=run_cov,
         )
 
         parallel.enriched_fields["mapping_type"] = mapping_type
-        parallel.enriched_fields["shared_run_cov"] = round(
-            shared_run_coverage(_tokenize_wylie(text_a), _tokenize_wylie(text_b)), 4
-        )
+        parallel.enriched_fields["shared_run_cov"] = round(run_cov, 4)
 
         return parallel
 

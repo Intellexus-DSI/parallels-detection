@@ -75,6 +75,8 @@ def nlev(a, b):
     """Normalized syllable-level Levenshtein between two Wylie strings."""
     A = str(a).replace("/", " ").split()
     B = str(b).replace("/", " ").split()
+    if not A and not B:
+        return 0.0  # both empty = identical (same rule as batched_pipeline._norm_lev)
     if not A or not B:
         return 1.0
     if _RF_LEVENSHTEIN is not None:
@@ -240,11 +242,6 @@ def run_windows(df, E, seg, model_name, window_threshold, main_threshold,
     te = torch.from_numpy(E).to(device)
     wfid = torch.tensor(pd.factorize(fids[w_parts])[0], device=device)
 
-    existing = set()
-    for _, r in df.iterrows():
-        existing.add((str(r.get("source_file_id_a")), str(r.get("segment_a_id")),
-                      str(r.get("source_file_id_b")), str(r.get("segment_b_id"))))
-
     added = []
     B = 2048
     seen_pairs = set()
@@ -257,8 +254,11 @@ def run_windows(df, E, seg, model_name, window_threshold, main_threshold,
         for h in hits:
             gi = int(h[0]) + s
             gj = int(ix[h[0], h[1]]);  sc = float(v[h[0], h[1]])
-            if gi >= gj:
+            # Canonicalize instead of skipping gi > gj: top-k retrieval is
+            # asymmetric, so a pair may surface only from its higher index.
+            if gi == gj:
                 continue
+            gi, gj = (gi, gj) if gi < gj else (gj, gi)
             key = (gi, gj)
             if key in seen_pairs:
                 continue
