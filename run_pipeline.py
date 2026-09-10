@@ -13,6 +13,7 @@ Data flow:
 
 import argparse
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -158,6 +159,7 @@ def run_detection(config: dict, root_dir: Path) -> int:
         "--threshold", str(det_config.get("threshold", 0.85)),
         "--batch-size", str(det_config.get("batch_size", 5)),
         "--strategy", det_config.get("strategy", "threshold"),
+        "--k", str(det_config.get("k", 10)),
         "--format", det_config.get("format", "csv"),
     ]
 
@@ -189,8 +191,13 @@ def run_detection(config: dict, root_dir: Path) -> int:
         cmd.extend(["--formulaic-max-files", str(det_config["formulaic_max_files"])])
 
     if det_config.get("long_min_syl", 0) > 0:
+        if det_config.get("long_threshold") is None:
+            logging.error(
+                "detection.long_min_syl is set but detection.long_threshold is not; "
+                "set detection.long_threshold in the config (no default is injected)")
+            return 1
         cmd.extend(["--long-min-syl", str(det_config["long_min_syl"]),
-                    "--long-threshold", str(det_config.get("long_threshold", 0.82))])
+                    "--long-threshold", str(det_config["long_threshold"])])
 
     if det_config.get("verse_prose_threshold", 0.0) > 0.0:
         cmd.extend(["--verse-prose-threshold", str(det_config["verse_prose_threshold"])])
@@ -206,24 +213,40 @@ def _derived_path(path: Path, suffix: str) -> Path:
     return path.with_name(path.stem + suffix + path.suffix)
 
 
+def _find_chunk_files(source_dir: Path, stem: str, suffix: str) -> List[Path]:
+    """Chunk files (parallels_000.csv, ...) in numeric order.
+
+    OutputWriter's {index:03d} grows to four digits at chunk 1000, so match any
+    all-digit suffix and sort numerically (lexicographic order would misplace
+    _1000 between _100 and _101).
+    """
+    prefix_len = len(stem) + 1
+    return sorted(
+        (p for p in source_dir.glob(f"{stem}_*{suffix}")
+         if re.fullmatch(r"\d+", p.stem[prefix_len:])),
+        key=lambda p: int(p.stem[prefix_len:]),
+    )
+
+
 def resolve_detection_input(config: dict, root_dir: Path,
                             through=("boost", "core_trim"),
                             start: Path = None) -> Path:
     """Return the pairs CSV a downstream stage should read.
 
     Combines detection's chunked output (parallels_000.csv, ...) into the
-    un-suffixed file when only chunks exist, then follows the enabled stage
-    derivatives (_boosted, _trimmed) — skipping a derivative older than its
-    base so a stale file from an earlier run is never silently consumed.
+    un-suffixed file when the chunks are newer than it (or it is missing),
+    then follows the enabled stage derivatives (_boosted, _trimmed) —
+    skipping a derivative older than its immediate parent so a stale file
+    from an earlier run is never silently consumed.
     """
     det_config = config.get("detection", {})
     base = Path(start) if start is not None else (
         root_dir / det_config.get("output_path", "detection/output/parallels.csv"))
-    if not base.exists():
-        chunks = sorted(base.parent.glob(f"{base.stem}_[0-9][0-9][0-9]{base.suffix}"))
-        if chunks:
-            logging.info(f"Combining {len(chunks)} detection chunks into {base.name}")
-            combine_chunk_files(base.parent, base.stem, base.suffix, base.parent)
+    chunks = _find_chunk_files(base.parent, base.stem, base.suffix)
+    if chunks and (not base.exists()
+                   or max(c.stat().st_mtime for c in chunks) > base.stat().st_mtime):
+        logging.info(f"Combining {len(chunks)} detection chunks into {base.name}")
+        combine_chunk_files(base.parent, base.stem, base.suffix, base.parent)
     path = base
     suffix_of = {"boost": "_boosted", "core_trim": "_trimmed"}
     for stage_key in through:
@@ -232,12 +255,31 @@ def resolve_detection_input(config: dict, root_dir: Path,
         cand = _derived_path(path, suffix_of[stage_key])
         if not cand.exists():
             continue
-        if base.exists() and cand.stat().st_mtime < base.stat().st_mtime:
+        if path.exists() and cand.stat().st_mtime < path.stat().st_mtime:
             logging.warning(
-                f"{cand.name} is older than {base.name} — ignoring the stale derivative")
+                f"{cand.name} is older than {path.name} — ignoring the stale derivative")
             continue
         path = cand
     return path
+
+
+def resolve_enriched_output(config: dict, root_dir: Path) -> Path:
+    """Return the enriched CSV downstream consumers should read.
+
+    Mirrors resolve_detection_input's chunk step: when enriching wrote chunked
+    output (parallels_enriched_000.csv, ...) and the un-suffixed file is
+    missing or older than the chunks, combines them — honoring the configured
+    enriching output encoding.
+    """
+    enr_output = config.get("enriching", {}).get("output", {})
+    enr_out = root_dir / enr_output.get("path", "enriching/output/parallels_enriched.csv")
+    chunks = _find_chunk_files(enr_out.parent, enr_out.stem, enr_out.suffix)
+    if chunks and (not enr_out.exists()
+                   or max(c.stat().st_mtime for c in chunks) > enr_out.stat().st_mtime):
+        logging.info(f"Combining {len(chunks)} enriched chunks into {enr_out.name}")
+        combine_chunk_files(enr_out.parent, enr_out.stem, enr_out.suffix, enr_out.parent,
+                            encoding=enr_output.get("encoding", "utf-16-le"))
+    return enr_out
 
 
 def run_boost(config: dict, root_dir: Path) -> int:
@@ -262,13 +304,14 @@ def run_boost(config: dict, root_dir: Path) -> int:
         "--data-dir", str(data_dir),
         "--input", str(det_out),
         "--output", str(out_path),
-        "--chain-threshold", str(boost_config.get("chain_threshold", 0.70)),
+        "--chain-threshold", str(boost_config.get("chain_threshold", 0.73)),
         "--window-threshold", str(boost_config.get("window_threshold", 0.0)),
         "--threshold", str(det_config.get("threshold", 0.85)),
-        # Unset = gate off, matching run_detection's treatment of the same key
+        # Unset = gate off, matching run_detection's treatment of the same keys
         "--min-norm-lev", str(det_config.get("min_norm_lev", 0.0)),
         "--min-match-syl", str(det_config.get("min_match_syl", 0)),
         "--min-match-syl-verse", str(det_config.get("min_match_syl_verse", 0)),
+        "--formulaic-max-files", str(det_config.get("formulaic_max_files", 0)),
         "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL),
     ]
     if det_config.get("device"):
@@ -355,8 +398,7 @@ def run_families(config: dict, root_dir: Path) -> int:
     logging.info("=" * 60)
 
     fam_config = config.get("families", {})
-    enr_out = root_dir / config.get("enriching", {}).get("output", {}).get(
-        "path", "enriching/output/parallels_enriched.csv")
+    enr_out = resolve_enriched_output(config, root_dir)
     if not enr_out.exists():
         logging.error(f"Enriched output not found: {enr_out}")
         return 1
@@ -370,6 +412,8 @@ def run_families(config: dict, root_dir: Path) -> int:
         "--output", str(out_path),
         "--summary", str(summary),
         "--edge-min-sim", str(fam_config.get("edge_min_sim", 0.90)),
+        "--encoding", config.get("enriching", {}).get("output", {}).get(
+            "encoding", "utf-16-le"),
     ]
     return run_command(cmd, cwd=root_dir / "detection")
 
@@ -390,6 +434,12 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
     if not corpus_dir:
         logging.warning("char_offsets.corpus_dir not set — skipping char offsets stage")
         return 0
+    corpus_dir = Path(corpus_dir)
+    if not corpus_dir.is_absolute():
+        corpus_dir = root_dir / corpus_dir
+    if not corpus_dir.is_dir():
+        logging.error(f"Corpus directory not found: {corpus_dir}")
+        return 1
 
     seg_config = config.get("segmentation", {})
     # Same default as run_segmentation, so both stages agree when the key is omitted
@@ -405,8 +455,7 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
         logging.error(f"Segments CSV not found: {segments_csv}")
         return 1
 
-    enr_out = root_dir / config.get("enriching", {}).get("output", {}).get(
-        "path", "enriching/output/parallels_enriched.csv")
+    enr_out = resolve_enriched_output(config, root_dir)
     if not enr_out.exists():
         logging.error(f"Enriched output not found: {enr_out}")
         return 1
@@ -414,6 +463,8 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
     lookup = enr_out.parent / "segment_char_offsets.csv"
     out_path = Path(co_config.get(
         "output_path", str(enr_out).replace(".csv", "_with_offsets.csv")))
+    if not out_path.is_absolute():
+        out_path = root_dir / out_path
     encoding = config.get("enriching", {}).get("output", {}).get("encoding", "utf-16-le")
 
     script = root_dir / "scripts" / "add_char_offsets.py"
@@ -513,17 +564,16 @@ def copy_final_output(config: dict, root_dir: Path) -> int:
         return 0
 
 
-def combine_chunk_files(source_dir: Path, stem: str, suffix: str, dest_dir: Path) -> int:
+def combine_chunk_files(source_dir: Path, stem: str, suffix: str, dest_dir: Path,
+                        encoding: str = "utf-8") -> int:
     """Combine chunk files into a single output file."""
-    import glob
     import pandas as pd
 
     # Find all chunk files (e.g., parallels_000.csv, parallels_001.csv, ...)
-    pattern = str(source_dir / f"{stem}_[0-9][0-9][0-9]{suffix}")
-    chunk_files = sorted(glob.glob(pattern))
+    chunk_files = _find_chunk_files(source_dir, stem, suffix)
 
     if not chunk_files:
-        logging.error(f"No chunk files found matching pattern: {pattern}")
+        logging.error(f"No chunk files found matching: {source_dir / (stem + '_*' + suffix)}")
         return 1
 
     logging.info(f"Found {len(chunk_files)} chunk files to combine")
@@ -533,10 +583,10 @@ def combine_chunk_files(source_dir: Path, stem: str, suffix: str, dest_dir: Path
     if suffix == ".csv":
         # Stream combine CSV files
         first = True
-        with open(dest_file, "w", encoding="utf-8") as out:
+        with open(dest_file, "w", encoding=encoding) as out:
             for chunk_file in chunk_files:
-                logging.info(f"  Adding: {Path(chunk_file).name}")
-                with open(chunk_file, "r", encoding="utf-8") as inp:
+                logging.info(f"  Adding: {chunk_file.name}")
+                with open(chunk_file, "r", encoding=encoding) as inp:
                     if first:
                         # Include header from first file
                         out.write(inp.read())
@@ -682,16 +732,16 @@ Examples:
 
     # Copy final output to root output/ directory
     if "enriching" in stages:
-        # Copy enriched output
-        enr_config = config.get("enriching", {})
-        output_path = Path(enr_config.get("output", {}).get("path", "enriching/output/parallels_enriched.csv"))
-        source = root_dir / output_path
+        # Copy enriched output (combining chunks first when enriching wrote them)
+        source = resolve_enriched_output(config, root_dir)
         dest_dir = root_dir / "output"
         dest_dir.mkdir(parents=True, exist_ok=True)
-        if source.exists():
-            dest = dest_dir / source.name
-            shutil.copy2(source, dest)
-            logging.info(f"Copied: {source} -> {dest}")
+        if not source.exists():
+            logging.error(f"Enriched output not found: {source}")
+            return 1
+        dest = dest_dir / source.name
+        shutil.copy2(source, dest)
+        logging.info(f"Copied: {source} -> {dest}")
     elif "detection" in stages:
         exit_code = copy_final_output(config, root_dir)
         if exit_code != 0:

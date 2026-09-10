@@ -97,7 +97,7 @@ Edit `pipeline_config.yaml` to configure all stages. See stage READMEs for detai
 
 ## Requirements
 
-- Python 3.9+
+- Python 3.10+
 - 16+ GB RAM (for large corpora)
 - GPU recommended for embedding stage
 

@@ -39,6 +39,12 @@ def seg_ordinal(segment_id: str) -> int:
     return int(m.group(1))
 
 
+def seg_ordinals(segment_id: str) -> list:
+    """All ordinals covered by a segment id. Boost window rows carry composite
+    ids like '1_2+1_3' spanning two consecutive segments."""
+    return [seg_ordinal(p) for p in str(segment_id).split("+")]
+
+
 class _UnionFind:
     def __init__(self, n):
         self.parent = list(range(n))
@@ -120,8 +126,14 @@ def main() -> int:
         df.loc[flip, a_col] = bv[flip]
         df.loc[flip, b_col] = av[flip]
 
-    df["_pa"] = df["segment_a_id"].map(seg_ordinal)
-    df["_pb"] = df["segment_b_id"].map(seg_ordinal)
+    # composite window ids span several segments: cluster on the low ordinal,
+    # extend spans to the high one
+    ords_a = df["segment_a_id"].map(seg_ordinals)
+    ords_b = df["segment_b_id"].map(seg_ordinals)
+    df["_pa"] = ords_a.map(min)
+    df["_pa_hi"] = ords_a.map(max)
+    df["_pb"] = ords_b.map(min)
+    df["_pb_hi"] = ords_b.map(max)
 
     seg_texts = load_segment_texts(Path(args.segments_dir)) if args.segments_dir else {}
 
@@ -131,8 +143,8 @@ def main() -> int:
             g = rows.loc[members]
             if len(g) < args.min_matches:
                 continue
-            a0, a1 = int(g["_pa"].min()), int(g["_pa"].max())
-            b0, b1 = int(g["_pb"].min()), int(g["_pb"].max())
+            a0, a1 = int(g["_pa"].min()), int(g["_pa_hi"].max())
+            b0, b1 = int(g["_pb"].min()), int(g["_pb_hi"].max())
             rec = {
                 "region_id": f"{fa}-{fb}-r{k:05d}",
                 "file_id_a": fa, "file_id_b": fb,
@@ -154,8 +166,14 @@ def main() -> int:
 
     # Document order by default (standing policy 2026-08-11): readers follow
     # the text; per-region strength columns allow re-sorting by quality.
-    res = pd.DataFrame(out).sort_values(
-        ["file_id_a", "file_id_b", "a_start", "b_start"])
+    # Zero regions still writes a header-only CSV (sort_values on an empty
+    # frame would raise on the missing columns).
+    base_cols = ["region_id", "file_id_a", "file_id_b", "a_start", "a_end",
+                 "b_start", "b_end", "a_span_segments", "b_span_segments",
+                 "n_matches", "n_chain", "max_similarity", "mean_similarity"]
+    res = pd.DataFrame(out, columns=None if out else base_cols)
+    if len(res):
+        res = res.sort_values(["file_id_a", "file_id_b", "a_start", "b_start"])
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     res.to_csv(args.output, index=False)
     n_pairs = df.groupby(["file_id_a", "file_id_b"]).ngroups

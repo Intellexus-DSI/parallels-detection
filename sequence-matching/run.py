@@ -4,7 +4,7 @@ import os
 import re
 import itertools
 import time
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict, defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 import yaml
@@ -125,7 +125,7 @@ def build_alignment_map(text, strip_spaces=True, strip_newlines=True, strip_mark
     for i, ch in enumerate(text):
         if masked[i]:
             continue
-        if strip_spaces and ch == ' ':
+        if strip_spaces and ch in ' \t':
             continue
         if strip_newlines and ch == '\n':
             continue
@@ -323,7 +323,9 @@ def merge_seeds_into_regions(seeds, k, max_gap=100, extend=200):
         curr_diag = seed[0] - seed[1]
         
         # 1. Gap Check (Connectivity)
-        dist_ok = (seed[0] - prev[0]) <= max_gap
+        # abs(): a backward positional jump onto a nearby diagonal must start
+        # a new cluster instead of merging distant parts of both texts
+        dist_ok = abs(seed[0] - prev[0]) <= max_gap
         
         # 2. Diagonal Check (Drift prevention)
         # Prevents "Daisy Chaining" across the text structure
@@ -331,7 +333,7 @@ def merge_seeds_into_regions(seeds, k, max_gap=100, extend=200):
         
         # 3. Size Check (Hard Limit)
         # Prevents infinite regions even if the text matches perfectly
-        len_ok = (seed[0] - curr_seeds[0][0]) < MAX_REGION_LENGTH
+        len_ok = abs(seed[0] - curr_seeds[0][0]) < MAX_REGION_LENGTH
 
         if dist_ok and diag_ok and len_ok:
             curr_seeds.append(seed)
@@ -530,7 +532,10 @@ def seed_and_extend(text_a, text_b, match_score=1.0, mismatch_score=-1.5,
         # SAFETY VALVE: Skip massive regions (just in case)
         area = (ea - sa) * (eb - sb)
         if area > 50_000_000: # 50 Million cells limit (approx 2-3 sec)
-             # Optional: Log warning if skipping
+             tqdm.write(
+                 f"WARNING: skipping oversized region "
+                 f"a[{sa}:{ea}] x b[{sb}:{eb}] = {area} cells"
+             )
              continue
 
         region_a = dense_a[sa:ea]
@@ -630,17 +635,26 @@ def smith_waterman_waterfall(text_a, text_b, match_score=1.0, mismatch_score=-1.
     aligner.extend_gap_score = extend_gap_score
 
     matches = []
-    dense_a, dense_b, map_a, map_b, token_mode, _syllables_a, _syllables_b = prepare_dense_sequences(
+    dense_a, dense_b, map_a, map_b, token_mode, syllables_a, syllables_b = prepare_dense_sequences(
         text_a, text_b, token_mode=token_mode, strip_chars=strip_chars,
         prep_a=prep_a, prep_b=prep_b,
     )
     unit = "syllables" if token_mode == "syllable" else "chars"
 
     if token_mode == "syllable":
-        # Expand to a per-dense-char coord map (two PUA chars per syllable) so
-        # the positional mask/filter logic below indexes it directly.
-        map_a = [map_a[j // 2] for j in range(len(dense_a))]
-        map_b = [map_b[j // 2] for j in range(len(dense_b))]
+        # Re-encode one PUA char per syllable so scoring matches seed mode's
+        # align_token_region: in the two-char pair encoding every syllable
+        # shares the same hi char (vocab < 6400), so mismatches cost far less
+        # than mismatch_score and matches extend into non-matching syllables.
+        # map_a/map_b stay per-syllable, one entry per dense char.
+        vocab = sorted(set(syllables_a) | set(syllables_b))
+        if len(vocab) > _PUA_SIZE:
+            raise ValueError(
+                f"Too many unique syllables ({len(vocab)}) for one-character encoding"
+            )
+        enc = {token: chr(_PUA_START + i) for i, token in enumerate(vocab)}
+        dense_a = "".join(enc[s] for s in syllables_a)
+        dense_b = "".join(enc[s] for s in syllables_b)
 
     if not quiet:
         print(f"Text A: {len(text_a)} original chars -> {len(dense_a)} alignment {unit}")
@@ -658,6 +672,9 @@ def smith_waterman_waterfall(text_a, text_b, match_score=1.0, mismatch_score=-1.
         iter_dense_a = "".join(c for c in work_a if c != MASK_CHAR)
         iter_map_b = [map_b[j] for j, c in enumerate(work_b) if c != MASK_CHAR]
         iter_dense_b = "".join(c for c in work_b if c != MASK_CHAR)
+
+        if not iter_dense_a or not iter_dense_b:
+            break
 
         alignments = aligner.align(iter_dense_a, iter_dense_b)
         
@@ -679,7 +696,7 @@ def smith_waterman_waterfall(text_a, text_b, match_score=1.0, mismatch_score=-1.
         dense_start_b, dense_end_b = ranges_b[0][0], ranges_b[-1][1]
 
         if token_mode == "syllable":
-            # iter_map_* entries are per-dense-char (start, end) syllable coords
+            # iter_map_* entries are per-syllable (start, end) original coords
             orig_start_a = iter_map_a[dense_start_a][0]
             orig_end_a = iter_map_a[dense_end_a - 1][1]
             orig_start_b = iter_map_b[dense_start_b][0]
@@ -824,6 +841,23 @@ def _compare_pair(pair):
                             classify=cfg.get("stock_phrase_detection", True))
 
 
+def _windowed_pair_results(pool, pairs, window):
+    """
+    Yield (pair, rows) in input order while keeping at most `window` pairs
+    in flight. pool.map would submit every pair up-front and pin completed
+    results inside pending futures behind a slow earlier pair.
+    """
+    pending = deque()
+    for pair in pairs:
+        if len(pending) >= window:
+            done_pair, future = pending.popleft()
+            yield done_pair, future.result()
+        pending.append((pair, pool.submit(_compare_pair, pair)))
+    while pending:
+        done_pair, future = pending.popleft()
+        yield done_pair, future.result()
+
+
 class ProgressFile:
     """Write run progress to a text file instead of showing a progress bar."""
 
@@ -924,7 +958,7 @@ def main():
     with open(args.config, "r") as f:
         config = yaml.safe_load(f)
 
-    algo = config["algorithm"]
+    algo = config.get("algorithm", {})
     output_path = config["output"]["path"]
     progress_path = config.get("output", {}).get("progress_path")
     stock_phrase_detection = config.get("output", {}).get("stock_phrase_detection", True)
@@ -1002,12 +1036,12 @@ def main():
     progress = ProgressFile(progress_path, len(pairs)) if progress_path else None
     worker_config = {
         "mode": args.mode,
-        "match_score": algo["match_score"],
-        "mismatch_score": algo["mismatch_score"],
-        "open_gap_score": algo["open_gap_score"],
-        "extend_gap_score": algo["extend_gap_score"],
-        "min_score": algo["min_score"],
-        "max_iterations": algo["max_iterations"],
+        "match_score": algo.get("match_score", 1.0),
+        "mismatch_score": algo.get("mismatch_score", -1.5),
+        "open_gap_score": algo.get("open_gap_score", -1.0),
+        "extend_gap_score": algo.get("extend_gap_score", -1.0),
+        "min_score": algo.get("min_score", 15.0),
+        "max_iterations": algo.get("max_iterations", 100),
         "seed_k": seed_k,
         "seed_max_gap": seed_max_gap,
         "seed_extend": seed_extend,
@@ -1034,8 +1068,9 @@ def main():
             initializer=_init_compare_worker,
             initargs=(documents, worker_config),
         ) as pool:
+            window = workers * 2
             if progress or result_writer:
-                for (file_a, file_b), rows in zip(pairs, pool.map(_compare_pair, pairs, chunksize=1)):
+                for (file_a, file_b), rows in _windowed_pair_results(pool, pairs, window):
                     if result_writer:
                         result_writer.write_rows(rows)
                     elif all_matches is not None:
@@ -1043,8 +1078,8 @@ def main():
                     if progress:
                         progress.update(file_a, file_b, new_matches=len(rows))
             else:
-                for rows in tqdm(
-                    pool.map(_compare_pair, pairs, chunksize=1),
+                for _, rows in tqdm(
+                    _windowed_pair_results(pool, pairs, window),
                     total=len(pairs),
                     desc="Comparing pairs",
                 ):
@@ -1056,8 +1091,17 @@ def main():
     if result_writer:
         result_writer.close()
         print(f"\nWrote {result_writer.count} results to {output_path}")
+
+        if write_docx:
+            # Rows were streamed to disk, so read the CSV back for the docx.
+            df = pd.read_csv(output_path)
+            df["stock_phrase_type"] = df["stock_phrase_type"].fillna("")
+            docx_path = os.path.splitext(output_path)[0] + ".docx"
+            _write_review_docx(df, docx_path)
     else:
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        parent = os.path.dirname(output_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         df = pd.DataFrame(all_matches, columns=RESULT_COLUMNS)
         df = df.sort_values(["file_a", "file_b", "start_a"], ignore_index=True)
         df.to_csv(output_path, index=False)

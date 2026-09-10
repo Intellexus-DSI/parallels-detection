@@ -11,15 +11,18 @@ of both segments.
 
 Approach (ported from sequence-matching/stock_phrases.py): a fit() pre-pass
 counts, for every syllable 4-gram, how many distinct texts (file_ids) in the
-input contain it. A pair is a template match when its shared 4-grams are
-frequent frames (median DF >= min_df) and those frame n-grams cover most of
-both sides (min coverage >= min_coverage).
+input contain it. A pair is a template match when at least one shared 4-gram
+has DF >= min_df and those high-DF frame grams cover >= min_coverage of both
+sides (grams are filtered by DF individually; the gate is on coverage of the
+surviving grams).
 
-Emits is_template plus the two diagnostics (template_frame_df,
-template_coverage) so thresholds can be re-tuned against labeled data.
+Emits is_template plus the two diagnostics (template_frame_df — the median DF
+of the qualifying frame grams, a frame-strength diagnostic, not the gate —
+and template_coverage) so thresholds can be re-tuned against labeled data.
 """
 
 import logging
+import pickle
 from collections import defaultdict
 from typing import Any, Dict, List, Set
 
@@ -46,6 +49,7 @@ class TemplateEnricher(BaseEnricher):
     DEFAULT_PARAMS = {
         "min_df": 8,          # shared n-grams must appear in >= this many distinct texts
         "min_coverage": 0.55,  # frame n-grams must cover >= this fraction of BOTH sides
+        "index_path": None,   # optional pickle with precomputed df counts
     }
 
     def __init__(self, params: Dict[str, Any] = None):
@@ -55,9 +59,24 @@ class TemplateEnricher(BaseEnricher):
             "min_coverage", self.DEFAULT_PARAMS["min_coverage"]
         )
         self._df_counts: Dict[str, int] = {}
+        index_path = self.params.get("index_path")
+        if index_path:
+            with open(index_path, "rb") as f:
+                raw = pickle.load(f)
+            # session index files key by syllable tuple; normalize to strings
+            self._df_counts = {
+                (" ".join(k) if isinstance(k, tuple) else k): v
+                for k, v in raw.items()
+            }
+            logger.info(
+                "TemplateEnricher: loaded %d grams from %s",
+                len(self._df_counts), index_path,
+            )
 
     def fit(self, df) -> None:
-        """Count distinct-text document frequency for every syllable 4-gram."""
+        """Count distinct-text document frequency unless an index was loaded."""
+        if self._df_counts:
+            return
         gram_files = defaultdict(set)
         fid_codes: Dict[str, int] = {}
         seen_texts = set()
@@ -78,6 +97,13 @@ class TemplateEnricher(BaseEnricher):
             "TemplateEnricher fitted: %d texts, %d cross-text 4-grams",
             len(seen_texts), len(self._df_counts),
         )
+        if len(fid_codes) < self.min_df:
+            logger.warning(
+                "TemplateEnricher: %d distinct texts < min_df=%d — is_template "
+                "can never fire; supply params['index_path'] with precomputed "
+                "corpus-level DF counts for small runs",
+                len(fid_codes), self.min_df,
+            )
 
     def enrich(self, parallel: EnrichedParallel) -> EnrichedParallel:
         tokens_a = _tokenize_wylie((parallel.parallel_a or "").strip())

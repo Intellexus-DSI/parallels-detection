@@ -83,6 +83,13 @@ class FrameCoverageEnricher(BaseEnricher):
             "FrameCoverageEnricher fitted: %d texts, %d cross-text 4-grams",
             len(seen_texts), len(self._df_counts),
         )
+        if len(fid_codes) < self.min_df:
+            logger.warning(
+                "FrameCoverageEnricher: %d distinct texts < min_df=%d — is_frame "
+                "can never fire; supply params['index_path'] with precomputed "
+                "corpus-level DF counts for small runs",
+                len(fid_codes), self.min_df,
+            )
 
     def _coverage(self, text: str) -> float:
         tokens = _tokenize_wylie((text or "").strip())

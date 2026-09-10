@@ -14,6 +14,7 @@ pair_rank_big's in-memory row list bounded.
 
 Usage:
   corpus_rank_driver.py pairs.csv -o ranked.csv --embeddings STORE \
+      --corpus-stats STATS.pkl \
       [--min-pair-rows 20] [--rows-per-shard 150000] [--workers 12] \
       [--workdir DIR] [--max-pop 6000]
 """
@@ -38,10 +39,11 @@ def pair_hash(fa, fb):
 
 
 def run_shard(task):
-    shard_csv, out_csv, store_args, max_pop, cache_size = task
+    shard_csv, out_csv, store_args, max_pop, cache_size, corpus_stats = task
     cmd = [sys.executable, os.path.join(HERE, "pair_rank_big.py"),
            shard_csv, "-o", out_csv,
-           "--max-pop", str(max_pop), "--cache-size", str(cache_size)]
+           "--max-pop", str(max_pop), "--cache-size", str(cache_size),
+           "--corpus-stats", corpus_stats]
     for s in store_args:
         cmd += ["--embeddings", s]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -56,6 +58,7 @@ def main():
     ap.add_argument("pairs")
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--embeddings", action="append", required=True)
+    ap.add_argument("--corpus-stats", required=True)
     ap.add_argument("--min-pair-rows", type=int, default=20)
     ap.add_argument("--rows-per-shard", type=int, default=150000)
     ap.add_argument("--workers", type=int, default=12)
@@ -112,7 +115,8 @@ def main():
 
     tasks = [(os.path.join(wd, "shard_%04d.csv" % i),
               os.path.join(wd, "ranked_%04d.csv" % i),
-              args.embeddings, args.max_pop, args.cache_size)
+              args.embeddings, args.max_pop, args.cache_size,
+              args.corpus_stats)
              for i in range(n_shards)]
     print(f"ranking {n_shards} shards on {args.workers} workers...",
           file=sys.stderr, flush=True)

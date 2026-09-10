@@ -16,6 +16,8 @@ import os
 import re
 import sys
 
+csv.field_size_limit(10 ** 8)
+
 PREFIX_LEN = 50
 MAX_SYL    = 60
 
@@ -53,7 +55,8 @@ def collect_prefixes(csv_path, top_n=150):
     print("Collecting candidate prefixes …")
     with open(csv_path, newline='', encoding='utf-8') as f:
         for i, row in enumerate(csv.DictReader(f)):
-            if row.get('stock_phrase','').lower() == 'true': continue
+            if (row.get('stock_phrase','').lower() == 'true' or
+                    row.get('mantra','').lower() == 'true'): continue
             for col in ('text_a','text_b'):
                 raw = row[col]
                 sc = syl_count(raw)
@@ -83,7 +86,8 @@ def mine_examples(csv_path, stock_prefixes):
     with open(csv_path, newline='', encoding='utf-8') as f:
         for row in csv.DictReader(f):
             if not any(needed.values()): break
-            if row.get('stock_phrase','').lower() == 'true': continue
+            if (row.get('stock_phrase','').lower() == 'true' or
+                    row.get('mantra','').lower() == 'true'): continue
 
             ta, tb = row['text_a'], row['text_b']
             fa, fb = row['file_a'], row['file_b']
@@ -91,8 +95,10 @@ def mine_examples(csv_path, stock_prefixes):
             sca, scb = syl_count(ta), syl_count(tb)
             na = normalise(ta)[:PREFIX_LEN]
             nb = normalise(tb)[:PREFIX_LEN]
-            a_is_stock = (sca <= MAX_SYL and na in stock_prefixes)
-            b_is_stock = (scb <= MAX_SYL and nb in stock_prefixes)
+            # mirror filter_stock_phrases.filter_csv: prefix match alone
+            # removes a row, with no length gate
+            a_is_stock = na in stock_prefixes
+            b_is_stock = nb in stock_prefixes
 
             # Category A: one side stock-short, other genuinely long (>50 syl)
             if needed.get('A', 0) > 0:
@@ -101,8 +107,9 @@ def mine_examples(csv_path, stock_prefixes):
                         note=(
                             f"{fa} contains a stock formula ({sca} syllables). "
                             f"{fb} has a long substantive passage ({scb} syllables) "
-                            "that starts differently, so this row is kept in the "
-                            "substantive file. The pair may still be partly formulaic."
+                            "that starts differently, but the filter removes the "
+                            "whole row because one side's prefix matched — the "
+                            "long side is removed along with the formula."
                         )))
                     needed['A'] -= 1
                 elif b_is_stock and sca > 50 and not a_is_stock:
@@ -110,8 +117,9 @@ def mine_examples(csv_path, stock_prefixes):
                         note=(
                             f"{fb} contains a stock formula ({scb} syllables). "
                             f"{fa} has a long substantive passage ({sca} syllables) "
-                            "that starts differently, so this row is kept in the "
-                            "substantive file. The pair may still be partly formulaic."
+                            "that starts differently, but the filter removes the "
+                            "whole row because one side's prefix matched — the "
+                            "long side is removed along with the formula."
                         )))
                     needed['A'] -= 1
 
@@ -193,10 +201,11 @@ CATEGORY_TITLES = {
 CATEGORY_EXPLANATIONS = {
     'A': (
         "These rows contain a short stock formula on one side but a long passage on "
-        "the other. Because the filter only removes a row when the matched side is "
-        "short (≤60 syllables) AND starts with a known prefix, the long other side "
-        "causes the row to be kept. Such rows are the most common source of residual "
-        "formulaic content in the substantive file."
+        "the other. The filter removes a row whenever either side's normalised "
+        "opening matches a known prefix, regardless of length, so these rows ARE "
+        "removed from the substantive file — the long other side is discarded "
+        "along with the formula. They are shown here so scholars can judge "
+        "whether genuine content is lost this way."
     ),
     'B': (
         "These rows contain short near-identical texts on both sides, but the opening "
@@ -273,22 +282,22 @@ def write_note(found, docx_path):
 
     doc.add_paragraph(
         "The filtered file (kangyur_tengyur_substantive.csv) was produced by removing "
-        "rows where either matched text is an already-known stock phrase OR where the "
-        "normalised text begins with one of the top-150 most frequent short-text "
+        "rows where either matched text is an already-known stock phrase or mantra OR "
+        "where the normalised text begins with one of the top-150 most frequent "
         "prefixes found in this analysis.\n\n"
-        "This approach is deliberately conservative: it removes clear stock phrases "
-        "without risking accidental deletion of genuine parallels. As a result, some "
-        "formulaic rows will remain in the substantive file. The examples below "
-        "illustrate the five main ways this can happen."
+        "Some formulaic rows will nevertheless remain in the substantive file, and "
+        "some rows pairing a formula with genuine content are removed. The examples "
+        "below illustrate the five main ways this can happen."
     )
 
     doc.add_heading("How the prefix filter works", level=2)
     doc.add_paragraph(
-        "A row is removed only when ALL of the following are true for at least one "
-        "side of the match:\n"
-        "  1. The text is ≤60 syllables in length\n"
-        "  2. Its normalised opening matches a known 50-character stock prefix\n\n"
-        "If either condition fails on both sides, the row is kept."
+        "A row is removed when, for at least one side of the match, the normalised "
+        "opening matches a known 50-character stock prefix (or the row was already "
+        "tagged as a stock phrase or mantra by the rule-based classifier). There is "
+        "no length condition: a long passage whose opening coincides with a "
+        "frequent formula prefix is removed together with its pair.\n\n"
+        "If neither side matches, the row is kept."
     )
 
     doc.add_heading("Recommendation for scholars", level=2)
@@ -322,7 +331,7 @@ def write_note(found, docx_path):
             add_pair_table(doc, ex)
 
             note_p = doc.add_paragraph()
-            note_p.add_run("Why this row was kept: ").bold = True
+            note_p.add_run("Note: ").bold = True
             note_p.add_run(ex['note'])
             note_p.runs[-1].font.size = Pt(9)
             doc.add_paragraph()

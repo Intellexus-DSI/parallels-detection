@@ -13,7 +13,6 @@ class MatchingConfig(BaseModel):
     strategy: Literal["threshold", "knn"] = "threshold"
     threshold: float = Field(default=0.85, ge=0.0, le=1.0)
     k: int = Field(default=10, ge=1)
-    min_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
     skip_identical: bool = False  # Drop matches whose texts are identical after stripping punctuation (lexical duplicates)
     max_matches_per_segment: int = Field(default=0, ge=0)  # 0 = unlimited; else keep only the top-M matches per query segment
     matches_per_file_pair: int = Field(default=0, ge=0)  # 0 = disabled; else cap is top-M per (query segment, target FILE) instead of global — prevents large texts in the index from crowding small-text pairs out of a segment's match list. Overrides max_matches_per_segment when set.
@@ -29,7 +28,6 @@ class MatchingConfig(BaseModel):
 class ProcessingConfig(BaseModel):
     """Configuration for processing options."""
 
-    batch_size: int = Field(default=1000, ge=1)
     normalize_embeddings: bool = True
     device: Literal["auto", "cuda", "cpu"] = "auto"
 

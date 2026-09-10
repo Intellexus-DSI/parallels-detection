@@ -2,7 +2,12 @@
 
 import pytest
 
-from stock_phrases import classify_match_row, classify_stock_phrase, normalize_for_stock_check
+from stock_phrases import (
+    classify_match_row,
+    classify_stock_phrase,
+    is_verse,
+    normalize_for_stock_check,
+)
 
 
 OPENING_EXAMPLES = [
@@ -71,6 +76,43 @@ DISCOVERED_EXAMPLES = [
     "de nas rdo rje sems dpa' yis dad ldan 'khor la phan don du kun rig ston pa",
     "de nas rdo rje sems dpa' yis 'dus pa'i 'khor la phan gdags phyir kun rig sems kyi rgyal po",
 ]
+
+
+# Production corpora delimit verse feet with '/_/' (shad-underscore-shad);
+# bare '//' is rare (D1000: 212 '/_/' vs 1 '//').
+VERSE_EXAMPLES = [
+    # 7-syllable feet
+    "dpal ldan yid 'ong po Ta la/_/sna tshogs khams kyis rnam par spras/_/mdzes pa'i me tog rgyan gyis brgyan",
+    # 9-syllable feet
+    "bde gshegs snying po sems can kun la khyab/_/sems ni rgya chad phyogs lhung med pa la/_/rang gi sems nyid gsal bar ma mthong bas",
+    # 11-syllable feet
+    "rgyal ba kun gyi ye shes sku la rab tu 'dud/_/sangs rgyas kun gyi thugs rje'i rang gzugs 'gro ba'i mgon/_/mkhyen pa'i ye shes snang ba rgyas pa'i dpal du shar",
+    # single bare 7-syllable foot ending in a spaced double shad
+    "dpal ldan yid 'ong po Ta la/_/",
+    # the rare bare-'//' style must keep working
+    "srid pa rgya mtsho mtha' yas kun// kun bzang mchod sprin mchog tu rol",
+]
+
+
+@pytest.mark.parametrize("text", VERSE_EXAMPLES)
+def test_is_verse_on_production_delimiters(text):
+    assert is_verse(text) is True
+
+
+def test_verse_side_exempt_from_stock_classification():
+    # Policy 2026-08-11: a stock formula inside a metrical line is composed
+    # text — the exemption must fire on '/_/'-delimited production verse.
+    verse = (
+        "de nas byang chub sems dpa' sems dpa' chen po/_/"
+        "dpal ldan yid 'ong po Ta la/_/"
+        "sna tshogs khams kyis rnam par spras/_/"
+        "mdzes pa'i me tog rgyan gyis brgyan"
+    )
+    assert is_verse(verse) is True
+    # as bare prose the embedded formula IS stock …
+    assert classify_stock_phrase(verse) == (True, "discovered")
+    # … but the verse exemption keeps the row
+    assert classify_match_row(verse, verse) == (False, None)
 
 
 @pytest.mark.parametrize("text", OPENING_EXAMPLES)
@@ -153,6 +195,23 @@ def test_long_text_with_embedded_rdzogs_so_is_not_concluding():
     is_stock, phrase_type = classify_stock_phrase(text)
     assert is_stock is True
     assert phrase_type == "discovered"
+
+
+def test_concluding_length_gate_ignores_folio_markers():
+    # CONCLUDING_MAX_LEN is calibrated on colophon text, so folio markers in
+    # the match window must not count toward it: the same colophon has to
+    # classify identically with or without a '[\[215b.3\]]' prefix.
+    body = (
+        "de nas bcom ldan 'das kyis byang chub sems dpa' rnams la yang dag par rjes su bstan pa/_'di lta ste/_"
+        "zab mo'i chos la nan tan du bya ba dang*/_sems can thams cad la snying rje chen po bskyed pa dang*/_"
+        "dge ba'i rtsa ba yongs su bsngo ba ste/_de ltar na chos kyi rnam grangs 'di la mos pa'i sems bskyed par bya'o/_/"
+        "zhes gsungs nas/_chos bstan pa'i le'u bcu pa ste/_mdo sde 'di yongs su rdzogs so"
+    )
+    assert len(body) <= 400
+    text = "[\\[215b.3\\]]" + body
+    assert len(text) > 400  # only the marker pushes the raw length over the cap
+    assert classify_stock_phrase(body) == (True, "concluding")
+    assert classify_stock_phrase(text) == (True, "concluding")
 
 
 def test_normalize_strips_leading_strokes_only():

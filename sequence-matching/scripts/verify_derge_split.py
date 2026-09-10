@@ -10,7 +10,9 @@ OLD = {"derge-kangyur": "/data/goody/derge-kangyur",
 NEW_ROOT = "/data/goody/resplit_2026-07-30"
 
 FOLIO = re.compile(r"\[\\?\[[^\]]*\]?\\?\]|\[\d+[ab](?:\.\d)?\]")
-MARKUP = re.compile(r"\{[^}]*\}|@#+|@|#|\*")
+# No braces inside a marker match: an unclosed '{D1193'-style marker must be
+# stripped as lone characters, not swallow text up to the next distant '}'.
+MARKUP = re.compile(r"\{[^{}]*\}|@#+|[@#*{}]")
 SEP = re.compile(r"[\s/_]+")
 
 

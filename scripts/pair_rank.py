@@ -87,6 +87,8 @@ class Store:
 
     def get(self, fid):
         if fid not in self.cache:
+            if fid not in self.paths:
+                sys.exit(f"pair_rank: no embeddings for File_ID {fid}")
             f = self.paths[fid]
             rows = list(csv.DictReader(open(f, encoding="utf-8")))
             emb = np.load(f.replace("_segments.csv", "_embeddings.npy")).astype(np.float32)
@@ -187,8 +189,21 @@ def main():
     for i, r in enumerate(rows):
         groups[(r["file_id_a"], r["file_id_b"])].append(i)
 
+    keep = np.ones(len(rows), bool)
     for (fa, fb), idxs in groups.items():
         A, B = store.get(fa), store.get(fb)
+        # drop rows whose segment ids are absent from the stores (boost
+        # window rows carry synthetic '+'-joined ids with no embedding)
+        good = []
+        for i in idxs:
+            if (rows[i]["segment_a_id"] in A["idmap"]
+                    and rows[i]["segment_b_id"] in B["idmap"]):
+                good.append(i)
+            else:
+                keep[i] = False
+        idxs = good
+        if not idxs:
+            continue
         S, C = csls_mats(A["emb"], B["emb"])
         wa, wb = abtt(A["win"], B["win"], 10)
         _, CW = csls_mats(wa, wb)
@@ -236,6 +251,13 @@ def main():
             sh = set(ta) & set(tb)
             mn_mass = min(sum(IDF(t) for t in set(ta)), sum(IDF(t) for t in set(tb)))
             feats["sh_idf_frac_min"][i] = (sum(IDF(t) for t in sh) / mn_mass) if mn_mass > 0 else 0.0
+
+    n_skip = int((~keep).sum())
+    if n_skip:
+        print(f"pair_rank: skipped {n_skip} window rows (segment ids not in "
+              f"the embedding stores)", file=sys.stderr)
+        rows = [r for i, r in enumerate(rows) if keep[i]]
+        feats = {k: v[keep] for k, v in feats.items()}
 
     # rank-average combos (within this file's population)
     rk = {k: pct_ranks(v) for k, v in feats.items()}

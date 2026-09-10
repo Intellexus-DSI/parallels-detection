@@ -55,6 +55,19 @@ def _split_feet(text: str) -> list[str]:
     return feet
 
 
+def _metrical_syllables(foot: str) -> int:
+    """Metrical syllable count of a foot (tsheg boundaries + 1).
+
+    A foot's last syllable carries no tsheg before the shad (except after
+    nga, which keeps it), so strip the trailing delimiter run and at most
+    one trailing tsheg before counting.
+    """
+    stripped = foot.rstrip(_DELIMS + " ")
+    if stripped.endswith(TSHEG):
+        stripped = stripped[:-1]
+    return stripped.count(TSHEG) + 1 if stripped else 0
+
+
 def _verse_meter(counts: list[int]) -> int | None:
     """Return the dominant meter if the feet look like verse, else None."""
     if len(counts) < _STANZA_FEET:
@@ -79,12 +92,11 @@ def _split_run_at_tshegs(text: str, start: int, max_syllables: int) -> list[tupl
         tshegs = 0
         chunk_end = pos
         for i in range(pos, n):
+            chunk_end = i + 1
             if text[i] == TSHEG:
                 tshegs += 1
-                if tshegs > max_syllables:
-                    chunk_end = i
+                if tshegs == max_syllables:
                     break
-            chunk_end = i + 1
         out.append((text[pos:chunk_end], start + pos, start + chunk_end))
         pos = chunk_end
     return out
@@ -96,7 +108,9 @@ def _split_long_atom(
     """Split an over-long atom at clause (shad) boundaries; verse at stanzas."""
     feet = _split_feet(text)
     counts = [_count_syllables(f) for f in feet]
-    meter = _verse_meter(counts)
+    # meter detection needs metrical counts; raw tsheg counts stay for the
+    # prose packing below (the unit min/max are calibrated in)
+    meter = _verse_meter([_metrical_syllables(f) for f in feet])
 
     pieces = []
     offset = 0
@@ -139,6 +153,30 @@ def _split_long_atom(
     return pieces
 
 
+def _merge_short_pieces(
+    pieces: list[tuple[str, int, int]], min_syllables: int
+) -> list[tuple[str, int, int]]:
+    """Merge sub-minimum pieces forward; the tail merges backward."""
+    result: list[tuple[str, int, int]] = []
+    carry: tuple[str, int, int] | None = None
+    for text, start, end in pieces:
+        if carry is not None:
+            text = carry[0] + text
+            start = carry[1]
+            carry = None
+        if _count_syllables(text) < min_syllables:
+            carry = (text, start, end)
+            continue
+        result.append((text, start, end))
+    if carry is not None:
+        if result:
+            prev_text, prev_start, _ = result[-1]
+            result[-1] = (prev_text + carry[0], prev_start, carry[2])
+        else:
+            result.append(carry)
+    return result
+
+
 def constrain_exclusive_segments(
     atoms: list[tuple[str, int, int]],
     min_syllables: int,
@@ -171,32 +209,22 @@ def constrain_exclusive_segments(
             pieces.extend(_split_long_atom(text, start, max_syllables))
 
     # Phase 2: merge sub-minimum pieces forward; tail merges backward
-    result: list[tuple[str, int, int]] = []
-    carry: tuple[str, int, int] | None = None
-    for text, start, end in pieces:
-        if carry is not None:
-            text = carry[0] + text
-            start = carry[1]
-            carry = None
-        if _count_syllables(text) < min_syllables:
-            carry = (text, start, end)
-            continue
-        result.append((text, start, end))
-    if carry is not None:
-        if result:
-            prev_text, prev_start, _ = result[-1]
-            result[-1] = (prev_text + carry[0], prev_start, carry[2])
-        else:
-            result.append(carry)
+    result = _merge_short_pieces(pieces, min_syllables)
 
-    # Phase 3: forward merges can push a piece back over max; re-split once
+    # Phase 3: forward merges can push a piece back over max; re-split once,
+    # re-merging any sub-minimum remainders (tail back-merge can exceed max
+    # by at most min-1 syllables, within the verse-stanza rationale above)
     if max_syllables is not None:
         rechecked: list[tuple[str, int, int]] = []
         for text, start, end in result:
             if _count_syllables(text) <= max_syllables:
                 rechecked.append((text, start, end))
             else:
-                rechecked.extend(_split_long_atom(text, start, max_syllables))
+                rechecked.extend(
+                    _merge_short_pieces(
+                        _split_long_atom(text, start, max_syllables), min_syllables
+                    )
+                )
         result = rechecked
 
     return result

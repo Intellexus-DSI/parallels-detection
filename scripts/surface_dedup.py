@@ -92,7 +92,7 @@ def main():
             kept.append(r)
 
     print(f"surface_dedup: kept {len(kept)}/{len(rows)} semantic pairs "
-          f"(dropped {dropped} covered by {len(surf)} surface matches)", file=sys.stderr)
+          f"(dropped {dropped}; {n_surf} surface matches loaded)", file=sys.stderr)
     if args.stats_only:
         return 0
     out_path = args.output or args.semantic.rsplit(".", 1)[0] + "_dedup.csv"

@@ -84,7 +84,13 @@ class EnrichingPipeline:
         logger.info(f"Reading input from: {input_path}")
 
         if self.config.input.format == "csv":
-            df = pd.read_csv(input_path)
+            df = pd.read_csv(input_path, encoding=self.config.input.encoding)
+            if any("\x00" in str(c) for c in df.columns):
+                raise ValueError(
+                    f"Column names from {input_path} contain NUL bytes; "
+                    f"input.encoding ({self.config.input.encoding!r}) does not "
+                    f"match the file (enriched outputs default to utf-16-le)"
+                )
         elif self.config.input.format == "parquet":
             df = pd.read_parquet(input_path)
         elif self.config.input.format == "json":
@@ -100,9 +106,14 @@ class EnrichingPipeline:
     def _read_input(self, df: pd.DataFrame) -> Iterator[EnrichedParallel]:
         """
         Yield EnrichedParallel objects from a loaded DataFrame.
+
+        Pandas NaN is sanitized to None here so the enrichers' existing
+        `or ""` / `is None` guards handle missing cells.
         """
         for _, row in df.iterrows():
-            yield EnrichedParallel.from_dict(row.to_dict())
+            yield EnrichedParallel.from_dict(
+                {k: (None if pd.isna(v) else v) for k, v in row.to_dict().items()}
+            )
     
     def _apply_enrichers(self, parallel: EnrichedParallel) -> EnrichedParallel:
         """
@@ -119,17 +130,19 @@ class EnrichingPipeline:
         
         return parallel
     
-    def _write_output(self, enriched_parallels: List[dict]) -> None:
+    def _write_output(self, enriched_parallels: List[dict], columns=None) -> None:
         """
         Write enriched parallels to output file.
-        
+
         Args:
             enriched_parallels: List of enriched parallel dictionaries.
+            columns: Column names to use when the list is empty, so a
+                0-row run still emits a header-only file.
         """
         output_path = self.config.output.output_path
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        
-        df = pd.DataFrame(enriched_parallels)
+
+        df = pd.DataFrame(enriched_parallels, columns=columns)
         
         logger.info(f"Writing {len(df)} enriched parallels to: {output_path}")
         
@@ -211,12 +224,16 @@ class EnrichingPipeline:
                 enriched_parallels = []
                 chunk_index += 1
         
-        # Write remaining data
-        if enriched_parallels:
-            if max_lines > 0:
-                self._write_chunked_output(enriched_parallels, chunk_index)
-            else:
-                self._write_output(enriched_parallels)
+        # Write remaining data. The final flush is unconditional so a 0-row
+        # run still emits a header-only file (with the input's columns)
+        # instead of reporting success while writing nothing.
+        if max_lines > 0 and enriched_parallels:
+            self._write_chunked_output(enriched_parallels, chunk_index)
+        elif max_lines == 0 or total_processed == 0:
+            self._write_output(
+                enriched_parallels,
+                columns=df.columns if not enriched_parallels else None,
+            )
         
         logger.info(f"Pipeline complete. Processed {total_processed} parallels")
         

@@ -17,6 +17,7 @@ Usage:
 """
 import argparse
 import csv
+import glob
 import hashlib
 import os
 import re
@@ -25,6 +26,15 @@ import sys
 from multiprocessing import Pool
 
 csv.field_size_limit(10 ** 8)
+
+# the workdir files this script creates; cleanup touches nothing else
+BUCKET_PATTERNS = ("surf_[0-9]*.csv", "sem_[0-9]*.csv", "kept_[0-9]*.csv")
+
+
+def clean_buckets(wd):
+    for pat in BUCKET_PATTERNS:
+        for p in glob.glob(os.path.join(wd, pat)):
+            os.remove(p)
 
 
 def toks(t):
@@ -115,7 +125,10 @@ def main():
     args = ap.parse_args()
 
     wd = args.workdir or args.output + ".buckets"
+    wd_created = not os.path.isdir(wd)
     os.makedirs(wd, exist_ok=True)
+    if not wd_created:
+        clean_buckets(wd)  # stale buckets from a prior attempt
     n = args.buckets
 
     print("partitioning surface CSV...", file=sys.stderr, flush=True)
@@ -148,7 +161,12 @@ def main():
             with open(os.path.join(wd, "kept_%03d.csv" % i), encoding="utf-8") as f:
                 for r in csv.DictReader(f):
                     w.writerow(r)
-    shutil.rmtree(wd)
+    # rmtree only a dir this run created; a pre-existing (user-supplied)
+    # workdir may hold unrelated files — remove only our own buckets
+    if wd_created:
+        shutil.rmtree(wd)
+    else:
+        clean_buckets(wd)
     print(f"corpus_dedup_stream: kept {kept}/{n_sem} semantic pairs "
           f"(dropped {dropped}; {n_surf} surface matches)", file=sys.stderr)
     return 0

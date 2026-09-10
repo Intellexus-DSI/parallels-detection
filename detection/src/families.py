@@ -6,6 +6,11 @@ families into a hairball via residual formulaic bridges (observed: a 120k-node
 component). Every row then gets the family_id of its endpoints when both fall
 in the same family.
 
+Boost window rows carry composite segment ids ("1_2+1_3"); these form their
+own union-find nodes and never merge with their constituent plain-segment
+nodes, so window matches and segment matches over the same passage may land
+in disjoint families.
+
 Usage:
   python -m src.families --input parallels_boosted.csv \
       --output parallels_with_families.csv --summary families_summary.csv \
@@ -27,9 +32,12 @@ def main() -> int:
     ap.add_argument("--summary", type=Path, required=True)
     ap.add_argument("--edge-min-sim", type=float, default=0.90,
                     help="matches at or above this similarity form family edges")
+    ap.add_argument("--encoding", default="utf-8",
+                    help="input/output CSV encoding (the pipeline's enriched "
+                         "CSV is utf-16-le)")
     args = ap.parse_args()
 
-    df = pd.read_csv(args.input)
+    df = pd.read_csv(args.input, encoding=args.encoding)
     na = df["source_file_id_a"].astype(str) + "::" + df["segment_a_id"].astype(str)
     nb = df["source_file_id_b"].astype(str) + "::" + df["segment_b_id"].astype(str)
 
@@ -70,7 +78,7 @@ def main() -> int:
         fams.append(fam_id[ra] if ra is not None and ra == rb else "")
     df["family_id"] = fams
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(args.output, index=False)
+    df.to_csv(args.output, index=False, encoding=args.encoding)
 
     rows = []
     grouped = df[df.family_id != ""].groupby("family_id")
@@ -80,7 +88,9 @@ def main() -> int:
         rows.append({"family_id": fid, "n_matches": len(g),
                      "n_texts": len(texts), "texts": " ".join(texts[:20]),
                      "sample": sample})
-    pd.DataFrame(rows).sort_values("n_matches", ascending=False).to_csv(args.summary, index=False)
+    pd.DataFrame(rows, columns=["family_id", "n_matches", "n_texts", "texts", "sample"]
+                 ).sort_values("n_matches", ascending=False).to_csv(
+        args.summary, index=False, encoding=args.encoding)
     in_fam = (df.family_id != "").sum()
     print(f"[families] {len(rows)} families; {in_fam}/{len(df)} rows assigned; "
           f"largest {rows and max(r['n_matches'] for r in rows) or 0} matches")

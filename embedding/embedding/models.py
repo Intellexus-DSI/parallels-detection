@@ -21,16 +21,6 @@ class InputConfig(BaseModel):
         default="Segment_ID",
         description="Column name for unique segment identifiers"
     )
-    
-    @field_validator('segments_dir')
-    @classmethod
-    def validate_segments_dir(cls, v: Path) -> Path:
-        """Ensure segments directory exists."""
-        if not v.exists():
-            raise ValueError(f"Segments directory does not exist: {v}")
-        if not v.is_dir():
-            raise ValueError(f"Segments path is not a directory: {v}")
-        return v
 
 
 class EmbeddingConfig(BaseModel):
@@ -71,7 +61,7 @@ class OutputConfig(BaseModel):
         description="Directory for output files"
     )
     mode: Literal["combined", "per_file", "per_line"] = Field(
-        default="per_file",
+        default="per_line",
         description="Output mode: 'combined' for one file, 'per_file' for separate files per source, 'per_line' for separate files per Source_Line_Number"
     )
     embeddings_file: str = Field(

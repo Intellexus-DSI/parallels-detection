@@ -3,6 +3,10 @@
 distinct files), verse-exempt. Validated 2026-09-01: N>=5 loses ZERO positives
 on all six labeled sets; N=3 is forbidden (kills canonical quotations).
 
+Verse rule matches detection's, except its near_verse extension (one-foot
+line next to a verse neighbour): pairs rows carry no file-neighbour context,
+so such lines are only exempted when they end //.
+
 Usage: blacklist_filter.py pairs.csv -o out.csv --counts blacklist.pkl
        [--min-files 5]
 """
@@ -19,7 +23,12 @@ def key(t):
 
 def is_verse(ewts):
     feet=[f.strip() for f in _VS.split(str(ewts)) if f.strip()]
-    if len(feet)<2: return False
+    if len(feet)<2:
+        # single-foot half of detection's verse rule (a bare 7/9/11-syllable
+        # foot ending //); the near_verse half needs file-neighbour context
+        # pairs rows do not carry, so that residual divergence remains
+        s=str(ewts)
+        return len(s.replace("/"," ").split()) in (7,9,11) and s.rstrip().endswith("//")
     counts=[len(f.replace("/"," ").split()) for f in feet]
     full=counts[1:-1] if len(counts)>2 else counts
     if not full: return False

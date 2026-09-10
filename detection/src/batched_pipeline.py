@@ -3,7 +3,7 @@
 import gc
 import logging
 import re
-from typing import Iterator, List, Dict
+from typing import Iterator, List, Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -50,6 +50,8 @@ class BatchedPipeline:
         self.config = config
         self.corpus = CorpusLoader(config.data_dir)
         self._formulaic: set = set()
+        # per-segment matches kept so far, across ALL index batches
+        self._seg_kept: Dict[Tuple[str, int], int] = {}
 
     def run(self) -> int:
         """
@@ -63,6 +65,8 @@ class BatchedPipeline:
         logger.info(f"Found {self.corpus.num_files} corpus files")
         logger.info(f"Batch size: {self.config.batch_size}")
         logger.info(f"FAISS device: {self.config.processing.device}")
+
+        self._seg_kept = {}
 
         if self.config.matching.formulaic_max_files > 0:
             self._formulaic = self._build_formulaic_set(
@@ -172,7 +176,9 @@ class BatchedPipeline:
 
         # Determine search_k based on strategy
         if self.config.matching.strategy == "knn":
-            search_k = self.config.matching.k
+            # same 4x depth as _match_within_batch: the gate cascade filters
+            # candidates, so a k-deep list starves 'k nearest survivors'
+            search_k = min(max(4 * self.config.matching.k, 64), index.ntotal)
         else:
             # Threshold strategy: get top candidates. The per-file-pair cap
             # needs a deep candidate list — with a shallow one, large files
@@ -219,6 +225,10 @@ class BatchedPipeline:
         if not is_threshold:  # knn: keep the k nearest surviving targets
             per_seg_cap = (min(max_per_seg, self.config.matching.k)
                            if max_per_seg else self.config.matching.k)
+        # Only the explicit max_matches_per_segment budget is corpus-wide;
+        # knn's implicit k cap stays per index batch (a persistent k budget
+        # would let junk from early batches crowd out later genuine matches).
+        persist_cap = max_per_seg > 0
 
         # Process results
         for query_local_idx in range(len(query_embeddings)):
@@ -231,13 +241,23 @@ class BatchedPipeline:
             if q_stock[query_local_idx]:
                 continue
 
+            # Per-segment cap is corpus-wide: the budget left after matches
+            # kept against earlier index batches (matches_per_file_pair
+            # overrides the per-segment cap when set, as documented)
+            seg_key = (query_file_id, query_local_idx)
+            budget = per_seg_cap
+            if persist_cap and not per_pair:
+                budget = per_seg_cap - self._seg_kept.get(seg_key, 0)
+                if budget <= 0:
+                    continue
+
             qs = q_syl[query_local_idx]
             qv = q_verse[query_local_idx]
             qf = q_fileid[query_local_idx]
             qt = q_text[query_local_idx]
             qe = q_ewts[query_local_idx]
 
-            for j in range(search_k):
+            for j in range(indices.shape[1]):
                 index_global_idx = int(indices[query_local_idx, j])
                 similarity = float(similarities[query_local_idx, j])
 
@@ -317,8 +337,14 @@ class BatchedPipeline:
                 kept += 1
                 if per_pair:
                     kept_by_file[i_fileid[tgi]] = kept_by_file.get(i_fileid[tgi], 0) + 1
-                elif per_seg_cap and kept >= per_seg_cap:
-                    break  # Results are sorted, so the best M matches were kept
+                elif per_seg_cap:
+                    if persist_cap:
+                        self._seg_kept[seg_key] = self._seg_kept.get(seg_key, 0) + 1
+                    if kept >= budget:
+                        # Selection is first-M by batch order: earlier index
+                        # batches consume the budget first (per-batch results
+                        # are sorted, but this is not a global top-M)
+                        break
 
         # Free query data
         del query_segments, query_embeddings
@@ -412,8 +438,12 @@ class BatchedPipeline:
 
     @classmethod
     def _texts_identical(cls, text_a, text_b) -> bool:
-        """True if two texts are identical after stripping punctuation/whitespace."""
-        return cls._normalize_text(text_a) == cls._normalize_text(text_b)
+        """True if two texts are identical after stripping punctuation/whitespace.
+
+        Empty normalized text (e.g. a missing Segmented_Text column) is no
+        evidence of lexical identity — never treated as identical."""
+        na = cls._normalize_text(text_a)
+        return bool(na) and na == cls._normalize_text(text_b)
 
     @staticmethod
     def _norm_lev(text_a, text_b) -> float:
@@ -456,9 +486,16 @@ class BatchedPipeline:
         seen: Dict[str, set] = {}  # normalized text -> distinct File_IDs (capped)
         for file_id in tqdm(self.corpus.file_ids, desc="Formulaic prepass"):
             file_info = self.corpus.get_file(file_id)
-            segments = pd.read_csv(
-                file_info.segments_path, usecols=["Segmented_Text", "File_ID"]
-            )
+            try:
+                segments = pd.read_csv(
+                    file_info.segments_path, usecols=["Segmented_Text", "File_ID"]
+                )
+            except ValueError:  # EWTS-only corpus without the Tibetan column
+                logger.warning(
+                    f"Formulaic prepass: {file_info.segments_path.name} lacks "
+                    "Segmented_Text/File_ID; formulaic gate disabled"
+                )
+                return set()
             for text, fid in zip(segments["Segmented_Text"], segments["File_ID"]):
                 norm = self._normalize_text(text)
                 if not norm:
@@ -577,7 +614,7 @@ class BatchedPipeline:
                 q_text = a_text[qgi]
                 q_ewts = a_ewts[qgi]
 
-                for j in range(search_k):
+                for j in range(indices.shape[1]):
                     target_global_idx = int(indices[query_local_idx, j])
                     similarity = float(similarities[query_local_idx, j])
 

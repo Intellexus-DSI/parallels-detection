@@ -5,6 +5,8 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+csv.field_size_limit(10 ** 8)
+
 OUT = Path(__file__).resolve().parent / "output"
 
 DATASETS = {

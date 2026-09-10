@@ -3,7 +3,8 @@
 Filter the parallel matches CSV to remove stock phrases.
 
 Removes rows where:
-  - stock_phrase == True  (already tagged by existing rules), OR
+  - stock_phrase == True or mantra == True  (already tagged by existing
+    rules; run.py writes the two columns mutually exclusively), OR
   - text_a or text_b matches any of the top 150 candidate stock-phrase
     clusters found by discover_stock_phrases.py
 
@@ -17,6 +18,8 @@ import csv
 import os
 import re
 import sys
+
+csv.field_size_limit(10 ** 8)
 
 DEFAULT_CSV    = "/data/goody/output/kangyur_tengyur_all_vs_all.csv"
 DEFAULT_OUT    = "/data/goody/output/kangyur_tengyur_substantive.csv"
@@ -49,7 +52,8 @@ def collect_candidate_prefixes(csv_path: str, top_n: int) -> set[str]:
         for i, row in enumerate(reader):
             if i % 500_000 == 0 and i:
                 print(f"  {i:,} rows …")
-            if row.get('stock_phrase', '').lower() == 'true':
+            if (row.get('stock_phrase', '').lower() == 'true'
+                    or row.get('mantra', '').lower() == 'true'):
                 continue
             for col in ('text_a', 'text_b'):
                 raw = row[col]
@@ -73,7 +77,9 @@ def collect_candidate_prefixes(csv_path: str, top_n: int) -> set[str]:
 def filter_csv(csv_path: str, out_path: str, stock_prefixes: set[str]):
     total = kept = removed_tagged = removed_candidate = 0
 
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    out_dir = os.path.dirname(out_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
 
     print(f"\nPass 2: filtering → {out_path} …")
     with open(csv_path, newline='', encoding='utf-8') as fin, \
@@ -88,8 +94,10 @@ def filter_csv(csv_path: str, out_path: str, stock_prefixes: set[str]):
             if total % 500_000 == 0:
                 print(f"  {total:,} rows  (kept {kept:,}) …")
 
-            # already tagged by existing rules
-            if row.get('stock_phrase', '').lower() == 'true':
+            # already tagged by existing rules (stock_phrase/mantra are
+            # written mutually exclusively by run.py)
+            if (row.get('stock_phrase', '').lower() == 'true'
+                    or row.get('mantra', '').lower() == 'true'):
                 removed_tagged += 1
                 continue
 

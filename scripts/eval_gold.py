@@ -28,6 +28,8 @@ import re
 import sys
 from pathlib import Path
 
+csv.field_size_limit(10 ** 8)
+
 DEFAULT_GOLD = Path(__file__).parent / "data" / "gold_d829_d106.csv"
 
 

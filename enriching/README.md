@@ -44,7 +44,7 @@ python -m src.cli --input ../detection/output/parallels.csv --output output/para
 | `--output` | (required) | Output file path |
 | `--input-format` | `csv` | Input file format: `csv`, `parquet`, or `json` |
 | `--output-format` | `csv` | Output file format: `csv`, `parquet`, or `json` |
-| `--enricher` | `wylie_levenshtein`, `template`, `mapping_type`, `semantic_tier`, `frame_coverage` | Enricher to apply (can be repeated) |
+| `--enricher` | `wylie_levenshtein`, `mapping_type` | Enricher to apply (can be repeated); one of `wylie_levenshtein`, `template`, `mapping_type`, `semantic_tier`, `frame_coverage` |
 | `--max-lines-per-file` | `0` | Max lines per output file (0 = unlimited) |
 | `-v, --verbose` | | Enable verbose logging |
 
@@ -148,9 +148,12 @@ signals (calibrated 2026-07-14 on 100 judged audit pairs):
 Stock-frame detector: flags shared-frame, swapped-content pairs (the same
 dialogue formula with a different speaker, list/cipher templates, mantra
 series). A `fit()` pre-pass counts, per syllable 4-gram, how many distinct
-texts contain it; a pair is a template match when its shared 4-grams are
-frequent frames (median document frequency >= `min_df`, default 8) and those
-frames cover most of both sides (>= `min_coverage`, default 0.55). Run it
+texts contain it; a pair is a template match when at least one shared 4-gram
+has document frequency >= `min_df` (default 8) and those high-DF frame grams
+cover >= `min_coverage` (default 0.55) of both sides. `template_frame_df` is
+the median DF of the qualifying frame grams — a frame-strength diagnostic,
+not the gate. An optional precomputed document-frequency index can be
+supplied via `params["index_path"]` (as for `frame_coverage`). Run it
 **before** `mapping_type` so `is_template` feeds the textual rule.
 
 **Output fields:** `is_template`, `template_frame_df`, `template_coverage`

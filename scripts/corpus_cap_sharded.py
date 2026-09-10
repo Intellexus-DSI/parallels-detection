@@ -34,6 +34,15 @@ def bucket_of(fa, fb, n):
     return int(hashlib.blake2b(key.encode(), digest_size=4).hexdigest(), 16) % n
 
 
+def clean_workdir(wd):
+    """Remove only this script's intermediates (a prior crashed attempt with
+    different --part-workers/--buckets would otherwise leak stale files into
+    cap_worker's and the final concat's globs)."""
+    for pat in ("b*_w*.csv", "bucket_*.csv", "capped_*.csv"):
+        for p in glob.glob(os.path.join(wd, pat)):
+            os.remove(p)
+
+
 def partition_worker(task):
     """Stream this worker's chunk files into its own per-bucket CSVs."""
     wid, chunk_files, wd, n_buckets = task
@@ -107,7 +116,10 @@ def main():
         print(f"no chunk files match {args.chunks}", file=sys.stderr)
         return 1
     wd = args.workdir or args.output + ".capwork"
+    wd_created = not os.path.isdir(wd)
     os.makedirs(wd, exist_ok=True)
+    if not wd_created:
+        clean_workdir(wd)
 
     print(f"partitioning {len(files)} chunk files into {args.buckets} buckets "
           f"({args.part_workers} workers)...", file=sys.stderr, flush=True)
@@ -144,7 +156,12 @@ def main():
                     f.readline()
                 shutil.copyfileobj(f, o, 1 << 22)
             first = False
-    shutil.rmtree(wd)
+    # rmtree only a dir this run created; a user-supplied --workdir may
+    # hold unrelated files — remove only our own intermediates
+    if wd_created:
+        shutil.rmtree(wd)
+    else:
+        clean_workdir(wd)
     print(f"corpus_cap_sharded: kept {kept_total}/{total_in} rows "
           f"-> {args.output}", file=sys.stderr)
     return 0

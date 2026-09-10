@@ -7,7 +7,7 @@ name = "parallels"
 version = "0.1.0"
 description = "Find parallel text segments across a corpus using FAISS"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "faiss-cpu>=1.7.0",
     "numpy>=1.21.0",

@@ -54,7 +54,6 @@ class CorpusLoader:
             meta = json.load(f)
 
         self.embedding_dim = meta["embedding_dimension"]
-        self.normalized = meta.get("normalized", True)
         # Legacy dual-layer stores (removed 2026-07-13) hold [lexical | semantic]
         # concatenated at 2x the metadata dimension; only the semantic half is used.
         self.dual_layer = meta.get("dual_layer", False)

@@ -20,6 +20,7 @@ class InputConfig:
     
     input_path: Path
     format: Literal["csv", "parquet", "json"] = "csv"
+    encoding: str = "utf-8"  # CSV encoding (set to utf-16-le to re-read enriched output)
 
 
 @dataclass
@@ -46,6 +47,7 @@ class EnrichingConfig:
         input_config = InputConfig(
             input_path=Path(data["input"]["path"]),
             format=data["input"].get("format", "csv"),
+            encoding=data["input"].get("encoding", "utf-8"),
         )
         
         output_config = OutputConfig(

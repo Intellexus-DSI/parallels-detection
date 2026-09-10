@@ -29,11 +29,16 @@ import os
 import re
 import sys
 
+# must run before numpy loads OpenBLAS: fork()ed pool workers inherit the
+# BLAS thread pool, and workers x cores oversubscribes the box
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import numpy as np
 
 csv.field_size_limit(10 ** 8)
 
-_VERSE_SPLIT = re.compile(r"//|\n")
+_VERSE_SPLIT = re.compile(r"/{2,}|\n")
 
 try:
     from rapidfuzz.distance import Levenshtein as _RF_LEV
@@ -75,6 +80,25 @@ def is_verse(ewts):
     return target in (7, 9, 11) and sum(c == target for c in full) / len(full) >= 0.7
 
 
+def annotate(rows):
+    """Per-row _syl/_verse for one file's rows, mirroring
+    batched_pipeline._annotate_segments: a bare single foot of exactly
+    7/9/11 syllables counts as verse when it ends '//' or an adjacent
+    segment is verse (neighbour test on the pre-extension flags)."""
+    base = []
+    for r in rows:
+        r["_syl"] = n_syls(r["Segmented_Text_EWTS"])
+        base.append(is_verse(r["Segmented_Text_EWTS"]))
+    for i, r in enumerate(rows):
+        v = base[i]
+        if not v and r["_syl"] in (7, 9, 11):
+            v = (str(r["Segmented_Text_EWTS"]).rstrip().endswith("//")
+                 or (i > 0 and base[i - 1])
+                 or (i + 1 < len(rows) and base[i + 1]))
+        r["_verse"] = v
+    return rows
+
+
 def store_index(store):
     """Map File_ID -> (segments_csv, embeddings_npy) for one store."""
     idx = {}
@@ -103,9 +127,7 @@ def _score_target_g(tf):
     args, queries, t_idx = G_ARGS, G_QUERIES, G_TIDX
     t_rows, t_emb = load_file(t_idx[tf])
     t_emb = t_emb.astype(np.float32)
-    for r in t_rows:
-        r["_syl"] = n_syls(r["Segmented_Text_EWTS"])
-        r["_verse"] = is_verse(r["Segmented_Text_EWTS"])
+    annotate(t_rows)
     rows_out = []
     for qf, (q_rows, q_emb) in queries.items():
         if qf == tf:
@@ -176,17 +198,18 @@ def main():
     missing = [f for f in args.query_files if f not in q_idx]
     if missing:
         sys.exit(f"query files not in store: {missing}")
+    if args.target_files:
+        missing_t = [t for t in args.target_files if t not in t_idx]
+        if missing_t:
+            sys.exit(f"target files not in store: {missing_t}")
     targets = args.target_files if args.target_files else sorted(t_idx)
     if args.exclude_queries:
         targets = [t for t in targets if t not in set(args.query_files)]
-    targets = [t for t in targets if t in t_idx]
 
     queries = {}
     for qf in args.query_files:
         rows, emb = load_file(q_idx[qf])
-        for r in rows:
-            r["_syl"] = n_syls(r["Segmented_Text_EWTS"])
-            r["_verse"] = is_verse(r["Segmented_Text_EWTS"])
+        annotate(rows)
         queries[qf] = (rows, emb.astype(np.float32))
 
     if args.device == "cuda":
@@ -205,9 +228,7 @@ def main():
     def score_target(tf):
         t_rows, t_emb = load_file(t_idx[tf])
         t_emb = t_emb.astype(np.float32)
-        for r in t_rows:
-            r["_syl"] = n_syls(r["Segmented_Text_EWTS"])
-            r["_verse"] = is_verse(r["Segmented_Text_EWTS"])
+        annotate(t_rows)
         if args.device == "cuda":
             import torch
             t_t = torch.from_numpy(t_emb).to(dev)
@@ -262,7 +283,6 @@ def main():
     w.writeheader()
     n_out = 0
     if args.workers > 1 and args.device == "cpu":
-        os.environ.setdefault("OMP_NUM_THREADS", "1")
         import multiprocessing as mp
         with mp.get_context("fork").Pool(args.workers) as pool:
             for ti, rows_out in enumerate(

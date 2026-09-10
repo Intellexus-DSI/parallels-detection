@@ -37,7 +37,8 @@ def seg_pos(seg_id):
 
 
 def file_key(fid):
-    return [int(p) if p.isdigit() else p
+    # type-homogeneous elements so digit- and letter-leading ids compare
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p)
             for p in re.split(r"(\d+)", str(fid)) if p]
 
 

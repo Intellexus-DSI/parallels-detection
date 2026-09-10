@@ -20,7 +20,7 @@ embedding:
   batch_size: 32
   device: "cuda"
   mode: "per_line"
-  text_column: "Segmented_Text"
+  text_column: "Segmented_Text_EWTS"
   # NOTE: dual-layer (lexical-channel) embeddings were removed 2026-07-13 after
   # layer-probing showed the channel carried no information beyond string
   # metrics. Embeddings are the trained encode() output only (768-dim).

@@ -13,7 +13,7 @@ main threshold are boundary-offset passages invisible to 1:1 matching
 
 Usage:
   python -m src.boost --data-dir <embeddings_by_line> --input parallels.csv \
-      --output parallels_boosted.csv [--chain-threshold 0.70] \
+      --output parallels_boosted.csv [--chain-threshold 0.73] \
       [--window-threshold 0.85 --model <sentence-transformer>] \
       [--threshold 0.85] [--device cuda]
 """
@@ -112,7 +112,8 @@ def make_row(seg, i, j, sim, admitted_by, chain_id=""):
 
 
 def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
-                 min_match_syl=0, min_match_syl_verse=0):
+                 min_match_syl=0, min_match_syl_verse=0,
+                 formulaic_max_files=0, counter_start=0):
     """Extend every seed pair along consecutive segments; return added rows
     and a chain_id per seed.
 
@@ -120,7 +121,10 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
     (2026-07-14 audit: near-verbatim continuation cells were a large share of
     the chain gate's lexical pollution — only identical text was skipped).
     2026-09-01 audit: chain cells also bypassed the min_match_syl length
-    gate; they now honor it (verse sides use min_match_syl_verse)."""
+    gate; they now honor it (verse sides use min_match_syl_verse).
+    formulaic_max_files > 0 mirrors detection's stock gate: chain cells with
+    a prose side whose normalized text spans more than that many distinct
+    File_IDs are skipped (verse exempt, same as detection)."""
     t = torch.from_numpy(E).to(device)
     n = len(seg)
     lines = seg["Source_Line_Number"].values
@@ -147,7 +151,7 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
 
     in_set = set((min(i, j), max(i, j)) for i, j in seeds)
     added, chain_of_seed = [], {}
-    chain_counter = 0
+    chain_counter = counter_start
 
     # precompute text arrays: per-cell seg.iloc row access dominates at scale
     _text = seg["Segmented_Text"].values if "Segmented_Text" in seg.columns else None
@@ -158,6 +162,25 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
         _syl = np.array([len(str(x).replace("/", " ").split()) for x in _ewts])
         _vflag = np.array([_is_verse_ewts(x) for x in _ewts])
         _minsyl = np.where(_vflag, min_match_syl_verse or min_match_syl, min_match_syl)
+    # stock flag mirroring detection's formulaic prepass: prose segments whose
+    # normalized text appears in more than max_files distinct File_IDs
+    _stock = None
+    if formulaic_max_files > 0 and _ntext is not None and "File_ID" in seg.columns:
+        seen = {}
+        for nt, fid in zip(_ntext, seg["File_ID"].values):
+            if not nt:
+                continue
+            fids = seen.setdefault(nt, set())
+            if len(fids) <= formulaic_max_files:  # cap growth, as in detection
+                fids.add(fid)
+        stock_norms = {nt for nt, fids in seen.items() if len(fids) > formulaic_max_files}
+        if stock_norms:
+            verse = _vflag
+            if verse is None:
+                verse = (np.array([_is_verse_ewts(x) for x in _ewts])
+                         if _ewts is not None else np.zeros(n, dtype=bool))
+            _stock = np.array([(not v) and (nt in stock_norms)
+                               for v, nt in zip(verse, _ntext)])
     for (i0, j0) in seeds:
         members = []
         for direc in (1, -1):
@@ -189,6 +212,8 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
                     continue
                 in_set.add(key)
                 if _ntext is not None and _ntext[a] == _ntext[b]:
+                    continue
+                if _stock is not None and (_stock[a] or _stock[b]):
                     continue
                 if _syl is not None and (
                     _syl[a] < _minsyl[a] or _syl[b] < _minsyl[b]
@@ -228,9 +253,11 @@ def run_windows(df, E, seg, model_name, window_threshold, main_threshold,
     model = SentenceTransformer(model_name, device=device, model_kwargs=model_kwargs)
     if len(devices) > 1:
         pool = model.start_multi_process_pool(target_devices=list(devices))
-        W = model.encode_multi_process(w_text, pool, batch_size=batch_size,
-                                       normalize_embeddings=True)
-        model.stop_multi_process_pool(pool)
+        try:
+            W = model.encode_multi_process(w_text, pool, batch_size=batch_size,
+                                           normalize_embeddings=True)
+        finally:  # a dead worker must not leave the survivors holding GPU memory
+            model.stop_multi_process_pool(pool)
     else:
         W = model.encode(w_text, batch_size=batch_size, normalize_embeddings=True,
                          convert_to_numpy=True, show_progress_bar=True)
@@ -238,18 +265,47 @@ def run_windows(df, E, seg, model_name, window_threshold, main_threshold,
     del model
     torch.cuda.empty_cache()
 
+    # constituent pairs already in the detection CSV: side-gates (long/verse)
+    # admit below main_threshold, so the sub.max() check alone cannot see them
+    key2idx = {}
+    for idx_, r in enumerate(seg.itertuples()):
+        key2idx[f"{r.source_file_id}::{r.segment_id}"] = idx_
+    det_pairs = set()
+    for sa, ia_, sb, ib_ in zip(
+        df["source_file_id_a"].values, df["segment_a_id"].values,
+        df["source_file_id_b"].values, df["segment_b_id"].values,
+    ):
+        i_ = key2idx.get(f"{sa}::{ia_}")
+        j_ = key2idx.get(f"{sb}::{ib_}")
+        if i_ is not None and j_ is not None:
+            det_pairs.add((min(i_, j_), max(i_, j_)))
+
     tw = torch.from_numpy(W).to(device)
-    te = torch.from_numpy(E).to(device)
     wfid = torch.tensor(pd.factorize(fids[w_parts])[0], device=device)
 
     added = []
     B = 2048
     seen_pairs = set()
-    for s in range(0, len(w_text), B):
-        e = min(s + B, len(w_text))
-        sims = tw[s:e] @ tw.T
-        sims[wfid[s:e].unsqueeze(1) == wfid.unsqueeze(0)] = -1.0
-        v, ix = sims.topk(min(topk, len(w_text)), dim=1)
+    n_w = len(w_text)
+    k = min(topk, n_w)
+    for s in range(0, n_w, B):
+        e = min(s + B, n_w)
+        row_fid = wfid[s:e].unsqueeze(1)
+        # chunk the candidate side too, keeping a running per-row top-k:
+        # a full (B x n_w) sims matrix OOMs at corpus scale
+        top_v = torch.full((e - s, k), -1.0, device=device)
+        top_i = torch.zeros((e - s, k), dtype=torch.long, device=device)
+        for cs in range(0, n_w, B):
+            ce = min(cs + B, n_w)
+            sims = tw[s:e] @ tw[cs:ce].T
+            sims[row_fid == wfid[cs:ce].unsqueeze(0)] = -1.0
+            bv, bix = sims.topk(min(k, ce - cs), dim=1)
+            cat_v = torch.cat([top_v, bv], dim=1)
+            cat_i = torch.cat([top_i, bix + cs], dim=1)
+            top_v, pos = cat_v.topk(k, dim=1)
+            top_i = cat_i.gather(1, pos)
+            del sims
+        v, ix = top_v, top_i
         hits = (v >= window_threshold).nonzero()
         for h in hits:
             gi = int(h[0]) + s
@@ -265,9 +321,12 @@ def run_windows(df, E, seg, model_name, window_threshold, main_threshold,
             seen_pairs.add(key)
             ia, ib = w_parts[gi], w_parts[gi] + 1
             ja, jb = w_parts[gj], w_parts[gj] + 1
-            # invisible at segment scale?
-            sub = te[[ia, ib]] @ te[[ja, jb]].T
+            # invisible at segment scale? (E stays on CPU: only 2x2 needed)
+            sub = E[[ia, ib]] @ E[[ja, jb]].T
             if float(sub.max()) >= main_threshold:
+                continue
+            if any((min(x, y), max(x, y)) in det_pairs
+                   for x in (ia, ib) for y in (ja, jb)):
                 continue
             ta_, tb_ = w_text[gi], w_text[gj]
             if norm_text(ta_) == norm_text(tb_):
@@ -292,8 +351,8 @@ def run_windows(df, E, seg, model_name, window_threshold, main_threshold,
                 "parallel_a": ta_,
                 "parallel_b": tb_,
             })
-        del sims
-    del tw, te
+        del top_v, top_i
+    del tw
     torch.cuda.empty_cache()
     return added
 
@@ -315,6 +374,10 @@ def main() -> int:
                     help="length gate for chain cells (same rule as detection; "
                          "0 = disabled)")
     ap.add_argument("--min-match-syl-verse", type=int, default=0)
+    ap.add_argument("--formulaic-max-files", type=int, default=0,
+                    help="stock gate for chain cells (same rule as detection: "
+                         "skip prose segments whose normalized text appears "
+                         "in more than N distinct texts; 0 = disabled)")
     ap.add_argument("--model", type=str, default="Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2")
     ap.add_argument("--device", type=str, default="cuda")
     ap.add_argument("--devices", type=str, default="",
@@ -324,7 +387,11 @@ def main() -> int:
     ap.add_argument("--fp16", action="store_true",
                     help="encode windows in float16 (~2x faster; cosine deltas ~1e-3)")
     args = ap.parse_args()
-    devices = [d.strip() for d in args.devices.split(",") if d.strip()] or [args.device]
+
+    def _resolve(d):  # 'auto' as in core_trim2.pick_device / faiss_index._resolve_device
+        return ("cuda" if torch.cuda.is_available() else "cpu") if d == "auto" else d
+    args.device = _resolve(args.device)
+    devices = [_resolve(d.strip()) for d in args.devices.split(",") if d.strip()] or [args.device]
 
     df = pd.read_csv(args.input)
     if "chain_id" not in df.columns:
@@ -336,10 +403,18 @@ def main() -> int:
 
     added_all = []
     if args.chain_threshold > 0:
+        # continue the chain-id sequence past ids already in the input: a
+        # re-run on a boosted CSV keeps old ids via old_cids below, so
+        # restarting at c000001 would collide with unrelated retained chains
+        cid_start = max((int(m.group(1)) for cid in df["chain_id"].fillna("")
+                         if (m := re.match(r"^c(\d+)$", str(cid)))), default=0)
         added, chain_of_seed, n_chains = run_chaining(
             df, E, seg, args.chain_threshold, args.device, args.min_norm_lev,
             min_match_syl=args.min_match_syl,
-            min_match_syl_verse=args.min_match_syl_verse)
+            min_match_syl_verse=args.min_match_syl_verse,
+            formulaic_max_files=args.formulaic_max_files,
+            counter_start=cid_start)
+        n_chains -= cid_start
         # tag seeds that anchor chains
         key2idx = None
         seed_cids = []

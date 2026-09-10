@@ -4,8 +4,8 @@ Finds parallel passages (shared text segments) between documents using a seed-an
 
 ## How It Works
 
-1. **Preprocessing** — Strips whitespace, metadata markers, and configurable characters to produce a dense character stream for alignment.
-2. **Seeding** — Finds exact k-mer (substring) matches between each pair of documents. These act as anchor points.
+1. **Preprocessing** — Strips whitespace, metadata markers, and configurable characters, then tokenizes each document into alignment units: EWTS syllables by default, or single characters with `token_mode: char`.
+2. **Seeding** — Finds exact k-mer (token run) matches between each pair of documents. These act as anchor points.
 3. **Region Merging** — Groups nearby seeds into candidate regions using diagonal consistency to avoid drifting across unrelated text.
 4. **Alignment** — Runs local Smith-Waterman alignment within each candidate region to find the precise matching segments.
 5. **Output** — Collects all matches across all document pairs into a single CSV.
@@ -24,6 +24,7 @@ python run.py --mode waterfall         # legacy full-text mode (slow, no seeding
 |------------|----------------|-----------------------------------------------------------------------------|
 | `--config` | `config.yaml`  | Path to the YAML configuration file.                                        |
 | `--mode`   | `seed`         | `seed` (recommended) uses seed-and-extend. Any other value uses the legacy full-text Smith-Waterman waterfall. |
+| `--workers`| `parallel.workers` (else `1`) | Number of parallel processes for pair comparisons. Overrides `parallel.workers` from the config. |
 
 ## Configuration Reference (`config.yaml`)
 
@@ -31,8 +32,8 @@ python run.py --mode waterfall         # legacy full-text mode (slow, no seeding
 
 | Key                | Default | Description                                                                                      |
 |--------------------|---------|--------------------------------------------------------------------------------------------------|
-| `match_score`      | `1.0`   | Score awarded when two characters match.                                                         |
-| `mismatch_score`   | `-1.5`  | Penalty applied when two characters differ. More negative = stricter matching.                    |
+| `match_score`      | `1.0`   | Score awarded when two tokens match.                                                             |
+| `mismatch_score`   | `-1.5`  | Penalty applied when two tokens differ. More negative = stricter matching.                        |
 | `open_gap_score`   | `-1.0`  | Penalty for opening a new gap (insertion/deletion). More negative = fewer gaps allowed.           |
 | `extend_gap_score` | `-1.0`  | Penalty for extending an existing gap by one position. More negative = shorter gaps preferred.    |
 | `min_score`        | `15.0`  | Minimum alignment score for a match to be reported. Higher = only longer/better matches survive.  |
@@ -42,16 +43,23 @@ python run.py --mode waterfall         # legacy full-text mode (slow, no seeding
 
 | Key              | Default | Description                                                                                       |
 |------------------|---------|---------------------------------------------------------------------------------------------------|
-| `k`              | `15`    | Length of exact-match substrings (k-mers) used as seeds. Larger = fewer but more specific seeds.   |
-| `max_gap`        | `100`   | Maximum gap (in characters) between consecutive seeds to merge them into one region. Also controls diagonal drift tolerance. |
-| `extend`         | `200`   | Number of characters to pad around each merged seed region before alignment, so the aligner can find the full extent of a match. |
+| `k`              | `15`    | Length of exact-match runs (k-mers) used as seeds, in tokens: syllables by default, characters when `token_mode: char`. Larger = fewer but more specific seeds. |
+| `max_gap`        | `100`   | Maximum gap between consecutive seeds to merge them into one region, in tokens (syllables by default, characters when `token_mode: char`). Also controls diagonal drift tolerance. |
+| `extend`         | `200`   | Number of tokens (syllables by default, characters when `token_mode: char`) to pad around each merged seed region before alignment, so the aligner can find the full extent of a match. |
 | `max_kmer_hits`  | `null`  | If set, k-mers appearing more than this many times in either text are skipped. Filters out repetitive/common substrings that produce noise. |
 
 ### `preprocessing`
 
 | Key           | Default | Description                                                                                |
 |---------------|---------|--------------------------------------------------------------------------------------------|
+| `token_mode`  | `"syllable"` | Alignment unit: `syllable` aligns EWTS syllable tokens, `char` aligns individual characters. Determines the unit of `k`, `max_gap`, `extend`, and the alignment scores. |
 | `strip_chars` | `""`    | Additional characters to remove from text before alignment (e.g. `"\\_"` to strip backslashes and underscores). Spaces, newlines, and metadata markers are always stripped. |
+
+### `parallel`
+
+| Key       | Default | Description                                                              |
+|-----------|---------|--------------------------------------------------------------------------|
+| `workers` | `1`     | Number of parallel processes for pair comparisons. The `--workers` CLI flag overrides this. |
 
 ### `input` — Document source (two modes, mutually exclusive)
 
@@ -80,9 +88,13 @@ In the output CSV, filenames are prefixed with `poc/` or `corpus/` to indicate w
 
 ### `output`
 
-| Key    | Description                                      |
-|--------|--------------------------------------------------|
-| `path` | Path to the output CSV file. Directories are created automatically. |
+| Key                      | Default | Description                                      |
+|--------------------------|---------|--------------------------------------------------|
+| `path`                   | —       | Path to the output CSV file. Directories are created automatically. |
+| `progress_path`          | unset   | If set, run progress (completed pairs, ETA, current pair) is written to this text file instead of showing per-pair output. |
+| `stock_phrase_detection` | `true`  | Classify each match, filling the `stock_phrase`, `mantra`, and `stock_phrase_type` columns. When `false`, those columns are left empty/false. |
+| `write_docx`             | `true`  | Also write a review `.docx` document next to the CSV. |
+| `incremental_csv`        | `false` | Append rows to the CSV as each pair completes instead of holding all results in RAM (rows are not re-sorted globally). |
 
 ## Output Format
 
@@ -99,8 +111,13 @@ The output CSV contains one row per match with the following columns:
 | `end_a`   | Character offset where the match ends in document A.     |
 | `start_b` | Character offset where the match begins in document B.   |
 | `end_b`   | Character offset where the match ends in document B.     |
+| `len_a`   | Length of the matched segment in document A (`end_a - start_a`). |
+| `len_b`   | Length of the matched segment in document B (`end_b - start_b`). |
+| `stock_phrase` | `True` when the match is a known stock phrase (mantras excluded). |
+| `mantra`  | `True` when the match is a mantra (mutually exclusive with `stock_phrase`). |
+| `stock_phrase_type` | Category of the detected stock phrase (empty for mantras and non-stock matches). |
 
-Results are sorted by score in descending order within each pair.
+Results are sorted by file pair, then by `start_a` (document order) within each pair; the `score` column is kept for re-sorting.
 
 ## Example Config
 
@@ -139,3 +156,5 @@ output:
 - `pyyaml`
 - `pandas`
 - `tqdm`
+- `python-docx` (review `.docx` output)
+- `rapidfuzz` (fuzzy stock-phrase containment)

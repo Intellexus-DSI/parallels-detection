@@ -87,6 +87,7 @@ def main():
     for r in rows:
         byfp[(r["file_id_a"], r["file_id_b"])].append(r)
 
+    n_skip = 0
     for (fa, fb), rs in byfp.items():
         if fa not in files or fb not in files:
             sys.exit(f"csls_score: no embeddings for file pair {fa}<->{fb}")
@@ -98,9 +99,19 @@ def main():
         rB = np.sort(S, axis=0)[-kB:, :].mean(0)
         ia_map, ib_map = files[fa]["idmap"], files[fb]["idmap"]
         for r in rs:
+            # boost window rows carry synthetic '+'-joined segment ids with
+            # no embedding — skip them rather than KeyError
+            if r["segment_a_id"] not in ia_map or r["segment_b_id"] not in ib_map:
+                r["_skip"] = True
+                n_skip += 1
+                continue
             i = ia_map[r["segment_a_id"]]
             j = ib_map[r["segment_b_id"]]
             r["csls"] = f"{2 * S[i, j] - rA[i] - rB[j]:.4f}"
+    if n_skip:
+        print(f"csls_score: skipped {n_skip} window rows (segment ids not in "
+              f"the embedding stores)", file=sys.stderr)
+        rows = [r for r in rows if not r.get("_skip")]
 
     out_path = args.output or args.pairs.rsplit(".", 1)[0] + "_csls.csv"
     with open(out_path, "w", encoding="utf-8", newline="") as f:

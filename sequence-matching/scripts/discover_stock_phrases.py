@@ -27,6 +27,8 @@ import re
 import sys
 from collections import Counter
 
+csv.field_size_limit(10 ** 8)
+
 # ---------------------------------------------------------------------------
 # parameters
 # ---------------------------------------------------------------------------
@@ -145,7 +147,8 @@ def mine(csv_path: str, min_freq: int, max_syl: int, top_groups: int = TOP_GROUP
             if total_rows % 500_000 == 0:
                 print(f"  {total_rows:,} rows …")
 
-            if row.get('stock_phrase', '').lower() == 'true':
+            if (row.get('stock_phrase', '').lower() == 'true'
+                    or row.get('mantra', '').lower() == 'true'):
                 skipped_stock += 1
                 continue
 

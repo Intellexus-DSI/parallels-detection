@@ -33,8 +33,9 @@ def seg_pos(seg_id):
 
 
 def file_key(fid):
-    """Natural sort: D2 before D10 (lexical order breaks canon order)."""
-    return [int(p) if p.isdigit() else p
+    """Natural sort: D2 before D10 (lexical order breaks canon order).
+    Type-homogeneous elements so digit- and letter-leading ids compare."""
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p)
             for p in re.split(r"(\d+)", str(fid)) if p]
 
 

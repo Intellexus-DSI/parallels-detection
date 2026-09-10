@@ -118,7 +118,25 @@ class EmbeddingPipeline:
                 f"Text column '{text_col}' not found in segments. "
                 f"Available columns: {available_cols}"
             )
-        
+
+        # Fail fast for per_line mode: missing line/order data would otherwise
+        # only surface at save time, after the full embedding pass
+        if self.config.output.mode == "per_line":
+            required_cols = ['Source_Line_Number', 'Sentence_Order']
+            missing_cols = [c for c in required_cols if c not in self.segments_df.columns]
+            if missing_cols:
+                raise ValueError(
+                    f"per_line mode requires columns {missing_cols}, "
+                    f"not found in any input CSV in {segments_dir}"
+                )
+            nan_mask = self.segments_df[required_cols].isna().any(axis=1)
+            if nan_mask.any():
+                bad_files = sorted(self.segments_df.loc[nan_mask, 'Source_File'].unique())
+                raise ValueError(
+                    f"per_line mode requires non-null {required_cols} in every row; "
+                    f"missing values in source file(s): {', '.join(map(str, bad_files))}"
+                )
+
         return self.segments_df
     
     def generate_embeddings(self) -> np.ndarray:
@@ -280,7 +298,17 @@ class EmbeddingPipeline:
         # Check if Source_Line_Number column exists
         if 'Source_Line_Number' not in self.segments_df.columns:
             raise ValueError("Source_Line_Number column not found in segments data. Cannot use per_line mode.")
-        
+
+        # Line numbers restart at 1 in every source CSV, so mixing sources
+        # would merge unrelated texts into the same line files
+        if 'Source_File' in self.segments_df.columns and self.segments_df['Source_File'].nunique() > 1:
+            raise ValueError(
+                "per_line mode requires a single source CSV — Source_Line_Number is not "
+                "unique across files; concatenate inputs before segmentation "
+                "(see pipeline_config.yaml derge-both.jsonl note)"
+            )
+
+
         # Get unique source line numbers
         unique_lines = self.segments_df['Source_Line_Number'].unique()
         unique_lines = sorted(unique_lines)  # Ensure sorted order
@@ -371,11 +399,12 @@ class EmbeddingPipeline:
         print("EMBEDDING PIPELINE - Embedding Generation")
         print("="*60)
         
-        # Check if outputs already exist
+        # Check if outputs already exist (combined mode only: the per_file and
+        # per_line stores have no single output pair to load and return)
         embeddings_path = self.config.output.output_dir / self.config.output.embeddings_file
         segments_path = self.config.output.output_dir / self.config.output.segments_file
-        
-        if self.config.processing.skip_existing:
+
+        if self.config.processing.skip_existing and self.config.output.mode == "combined":
             if embeddings_path.exists() and segments_path.exists():
                 print(f"\nOutputs already exist. Loading existing embeddings...")
                 self.embeddings = np.load(embeddings_path)

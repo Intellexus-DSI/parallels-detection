@@ -21,7 +21,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .boost import nlev
+try:  # package-relative (python -m src.core_trim)
+    from .boost import nlev
+except ImportError:  # standalone execution (no parent package)
+    from boost import nlev
 
 # (ewts_a, ewts_b, tib_a, tib_b) column names per known schema
 _SCHEMAS = [
@@ -178,14 +181,25 @@ def main() -> int:
         core_a.append("".join(ka).strip()); core_b.append("".join(kb).strip())
         trim_a.append("".join(ra).strip())
         trim_b.append("".join(rb).strip())
-        status.append("trimmed" if (ra or rb) else "full")
+        st = "trimmed" if (ra or rb) else "full"
         if has_tib:
             tla = split_lines(df[ta_col].iat[row_i], tibetan=True)
             tlb = split_lines(df[tb_col].iat[row_i], tibetan=True)
-            core_tib_a.append("".join(tla[ca[0]:ca[1] + 1]).strip()
-                              if len(tla) == len(la) else df[ta_col].iat[row_i])
-            core_tib_b.append("".join(tlb[cb[0]:cb[1] + 1]).strip()
-                              if len(tlb) == len(lb) else df[tb_col].iat[row_i])
+            # tibetan/ewts line counts can diverge (shad forms split
+            # differently); the full tibetan text is kept then, flagged in
+            # the status as in core_trim2
+            tib_ok = True
+            if len(tla) == len(la):
+                core_tib_a.append("".join(tla[ca[0]:ca[1] + 1]).strip())
+            else:
+                core_tib_a.append(df[ta_col].iat[row_i]); tib_ok = False
+            if len(tlb) == len(lb):
+                core_tib_b.append("".join(tlb[cb[0]:cb[1] + 1]).strip())
+            else:
+                core_tib_b.append(df[tb_col].iat[row_i]); tib_ok = False
+            if not tib_ok:
+                st += "_tib_unaligned"
+        status.append(st)
 
     # core-level similarity: embed the (deduplicated) core strings
     uniq_cores = list({c for c in core_a + core_b if c})

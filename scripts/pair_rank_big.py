@@ -49,6 +49,8 @@ class Store:
 
     def get(self, fid):
         if fid not in self.cache:
+            if fid not in self.paths:
+                sys.exit(f"pair_rank_big: no embeddings for File_ID {fid}")
             f = self.paths[fid]
             rows = list(csv.DictReader(open(f, encoding="utf-8")))
             emb = np.load(f.replace("_segments.csv", "_embeddings.npy")).astype(np.float32)
@@ -152,9 +154,22 @@ def main():
     CH = 2048
 
     # sort groups by file_id_a so the store cache gets locality
+    keep = np.ones(len(rows), bool)
     for (fa, fb) in sorted(groups, key=lambda p: (p[0], p[1])):
         idxs = groups[(fa, fb)]
         A, B = store.get(fa), store.get(fb)
+        # drop rows whose segment ids are absent from the stores (boost
+        # window rows carry synthetic '+'-joined ids with no embedding)
+        good = []
+        for i in idxs:
+            if (rows[i]["segment_a_id"] in A["idmap"]
+                    and rows[i]["segment_b_id"] in B["idmap"]):
+                good.append(i)
+            else:
+                keep[i] = False
+        idxs = good
+        if not idxs:
+            continue
         n_a, n_b = len(A["emb"]), len(B["emb"])
 
         # population samples for neighborhood/rank statistics
@@ -165,6 +180,8 @@ def main():
         PA_e, PB_e = A["emb"][pa], B["emb"][pb]
         sc_a = n_a / len(pa)   # rank rescale sample -> full-file estimate
         sc_b = n_b / len(pb)
+        pa_pos = {int(v): j for j, v in enumerate(pa)}
+        pb_pos = {int(v): j for j, v in enumerate(pb)}
 
         # unique matched segment indices on each side
         ua = sorted({A["idmap"][rows[i]["segment_a_id"]] for i in idxs})
@@ -213,9 +230,18 @@ def main():
             feats["csls10"][i] = 2 * cos - rA[ja] - rB[jb]
             wcos = float(WUA[ja] @ WUB[jb])
             feats["winabtt"][i] = 2 * wcos - wrA[ja] - wrB[jb]
-            # ranks vs sample, rescaled to full-file estimates
-            ra = 1 + int(round(rank_count(simsA, ja, cos) * sc_b))
-            rb = 1 + int(round(rank_count(simsB, jb, cos) * sc_a))
+            # ranks vs sample, rescaled to full-file estimates; when the
+            # target is in the sample, compare against its own GEMM entry
+            # (the separate dot above can differ by ~1 ulp and make the
+            # pair count itself as a beating candidate)
+            jb_p = pb_pos.get(ib_e)
+            blk, off = divmod(ja, CH)
+            cos_a = float(simsA[blk][off, jb_p]) if jb_p is not None else cos
+            ja_p = pa_pos.get(ia_e)
+            blk, off = divmod(jb, CH)
+            cos_b = float(simsB[blk][off, ja_p]) if ja_p is not None else cos
+            ra = 1 + int(round(rank_count(simsA, ja, cos_a) * sc_b))
+            rb = 1 + int(round(rank_count(simsB, jb, cos_b) * sc_a))
             feats["mutcnt"][i] = sum(1 for k in (1, 2, 5, 10, 20) if ra <= k and rb <= k)
             feats["pct_min"][i] = min(1 - ra / n_b, 1 - rb / n_a)
             feats["hub"][i] = -math.log(1 + max(
@@ -248,6 +274,13 @@ def main():
             mn_mass = min(sum(IDF(t) for t in set(ta)), sum(IDF(t) for t in set(tb)))
             feats["sh_idf_frac_min"][i] = (sum(IDF(t) for t in sh) / mn_mass) if mn_mass > 0 else 0.0
         del simsA, simsB, wsimsA, wsimsB
+
+    n_skip = int((~keep).sum())
+    if n_skip:
+        print(f"pair_rank_big: skipped {n_skip} window rows (segment ids not "
+              f"in the embedding stores)", file=sys.stderr)
+        rows = [r for i, r in enumerate(rows) if keep[i]]
+        feats = {k: v[keep] for k, v in feats.items()}
 
     rk = {k: pct_ranks(v) for k, v in feats.items()}
     hub_diag = (rk["hub"] + rk["diag"]) / 2

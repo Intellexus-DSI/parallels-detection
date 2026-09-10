@@ -95,11 +95,22 @@ def fallback_match(dense_file, dense_seg, lo, hi):
     sm = difflib.SequenceMatcher(None, window, dense_seg, autojunk=False)
     blocks = [b for b in sm.get_matching_blocks() if b.size >= 8]
     if blocks:
-        total = sum(b.size for b in blocks)
-        if total >= 0.6 * n:
-            start = lo + blocks[0].a
-            end = lo + blocks[-1].a + blocks[-1].size
-            return start, end, "fuzzy"
+        # a coincidental match of a repeated formula elsewhere in the window
+        # would drag blocks[0]/blocks[-1] far from the real body: take the
+        # contiguous block run of maximum summed size whose a-span stays
+        # within 2*n + 100, and gate that run's size alone
+        best = None
+        for j in range(len(blocks)):
+            total = 0
+            for k in range(j, len(blocks)):
+                span = blocks[k].a + blocks[k].size - blocks[j].a
+                if span > 2 * n + 100:
+                    break
+                total += blocks[k].size
+                if best is None or total > best[0]:
+                    best = (total, blocks[j].a, blocks[k].a + blocks[k].size)
+        if best is not None and best[0] >= 0.6 * n:
+            return lo + best[1], lo + best[2], "fuzzy"
     return None
 
 
@@ -195,7 +206,17 @@ def match_segments(dense_file, dense_segs):
 def cmd_build(args):
     seg_csv = Path(args.segments)
     corpus = Path(args.corpus)
+    if not corpus.is_dir():
+        sys.exit(f"corpus dir not found: {corpus}")
     out = Path(args.out)
+
+    with open(seg_csv, newline="", encoding="utf-8") as f:
+        head = csv.DictReader(f).fieldnames or []
+    if "Span_Type" in head:
+        sys.exit("add_char_offsets: --segments is an overlapping-mode "
+                 "All_Segments.csv (has Span_Type); char offsets require "
+                 "exclusive segmentation (match_segments assumes "
+                 "contiguous segments)")
 
     stats = defaultdict(int)
     missing_files = set()
@@ -254,6 +275,8 @@ def cmd_build(args):
     if missing_files:
         print(f"missing corpus files ({len(missing_files)}):",
               sorted(missing_files)[:20])
+    if n and not any(stats[m] for m in ("exact", "trim", "anchor", "fuzzy")):
+        sys.exit("no segments matched — check --corpus")
 
 
 def cmd_apply(args):

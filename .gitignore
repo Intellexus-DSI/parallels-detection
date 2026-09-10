@@ -20,6 +20,7 @@ output/*
 segmentation/output/
 # embedding/output/
 detection/output/
+enriching/output/
 
 # Sequence matching — generated outputs and regen corpora
 sequence-matching/output/

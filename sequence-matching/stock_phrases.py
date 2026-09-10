@@ -198,7 +198,9 @@ def _is_concluding(text: str) -> bool:
         return True
     if _CES_BYA_RDZOGS.search(text):
         return True
-    if len(text) <= CONCLUDING_MAX_LEN and _LEU_RDZOGS.search(text):
+    # Measure the calibrated cap on marker-stripped text so folio-marker
+    # density in the match window cannot push identical colophons over it.
+    if len(_PREFIX_MARKER.sub("", text)) <= CONCLUDING_MAX_LEN and _LEU_RDZOGS.search(text):
         return True
     return False
 
@@ -226,22 +228,29 @@ def classify_stock_phrase(text: str) -> tuple[bool, str | None]:
     return False, None
 
 
-_VERSE_SPLIT = re.compile(r"/{2,}")
+# Production corpora delimit verse feet with '/_/' (shad-underscore-shad);
+# bare '//' is rare, so underscore/space-spaced shads count as one boundary.
+_VERSE_SPLIT = re.compile(r"/(?:[_\s]*/)+")
+_VERSE_TAIL = re.compile(r"/[_\s]*/\s*$")
 
 
 def is_verse(text: str) -> bool:
-    """Metered verse: >=2 feet delimited by // with a constant 7/9/11-syllable
-    meter, or a single bare foot of exactly 7/9/11 syllables ending in //."""
-    feet = [f.strip() for f in _VERSE_SPLIT.split(str(text)) if f.strip()]
-    counts = [len(f.replace("/", " ").split()) for f in feet]
+    """Metered verse: >=2 feet delimited by double shads (// or /_/) with a
+    constant 7/9/11-syllable meter, or a single bare foot of exactly 7/9/11
+    syllables ending in a double shad."""
+    feet = [f.strip() for f in _VERSE_SPLIT.split(str(text)) if f.strip(" _")]
+    counts = [len(f.replace("/", " ").replace("_", " ").split()) for f in feet]
     if len(feet) >= 2:
-        full = counts[1:-1] if len(counts) > 2 else counts
+        # Trim window-clipped edge feet only when >=2 middle feet remain:
+        # a lone middle foot is no evidence of meter, and '/_/' also ends
+        # prose sentences ("X/_/nine-syllable clause/_/Y" is not verse).
+        full = counts[1:-1] if len(counts) > 3 else counts
         if full:
             target = max(set(full), key=full.count)
             if target in (7, 9, 11) and sum(c == target for c in full) / len(full) >= 0.7:
                 return True
     return (len(feet) == 1 and counts[0] in (7, 9, 11)
-            and str(text).rstrip().endswith("//"))
+            and bool(_VERSE_TAIL.search(str(text))))
 
 
 def classify_match_row(text_a: str, text_b: str) -> tuple[bool, str | None]:
