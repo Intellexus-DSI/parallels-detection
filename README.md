@@ -1,11 +1,11 @@
 # Parallel Text Detection Pipeline
 
-A 4-stage pipeline for finding semantically similar text segments across Tibetan/Sanskrit corpora.
+A pipeline for finding semantically similar text segments across Tibetan/Sanskrit corpora.
 
 ## Pipeline Overview
 
 ```
-data/*.jsonl → [Segmentation] → [Embedding] → [Detection] → [Enriching] → output/parallels_enriched.csv
+data/*.jsonl → [Segmentation] → [Embedding] → [Detection] → [Boost] → [Core-trim] → [Regions] → [Enriching] → [Families] → [Char offsets] → parallels_enriched.csv
 ```
 
 | Stage | Input | Output |
@@ -13,7 +13,14 @@ data/*.jsonl → [Segmentation] → [Embedding] → [Detection] → [Enriching] 
 | 1. Segmentation | JSONL files | CSV files with segments |
 | 2. Embedding | CSV files | NPY embeddings + metadata |
 | 3. Detection | NPY embeddings | CSV with parallel matches |
+| 3b. Boost *(optional)* | pairs CSV | + chain / window recall matches |
+| 3c. Core-trim *(optional)* | pairs CSV | pairs trimmed to their aligned cores |
+| 3d. Regions *(optional)* | pairs CSV | passage-level region pairs |
 | 4. Enriching | CSV from Detection | Enriched CSV with additional fields |
+| 5. Families *(optional)* | enriched CSV | passage-family grouping |
+| 6. Char offsets *(optional)* | enriched CSV | + char offsets into the EWTS corpus files |
+
+Optional stages run when enabled in the config (`boost.enabled`, `core_trim.enabled`, `regions.enabled`, `families.enabled`); char offsets runs when `char_offsets.corpus_dir` is set.
 
 ## Setup
 
@@ -59,7 +66,7 @@ The pipeline does **not** fetch or install the submodule for you. If it is missi
 # Run full pipeline
 python run_pipeline.py --config pipeline_config.yaml
 
-# Run individual stage
+# Run individual stage (also: boost, core_trim, regions, families, char_offsets)
 python run_pipeline.py --config pipeline_config.yaml --stage segmentation
 python run_pipeline.py --config pipeline_config.yaml --stage embedding
 python run_pipeline.py --config pipeline_config.yaml --stage detection
@@ -74,10 +81,14 @@ parallels-detection/
 ├── output/                  # Output: final parallels_enriched.csv
 ├── segmentation/            # Stage 1
 ├── embedding/               # Stage 2
-├── detection/               # Stage 3
+├── detection/               # Stage 3 (+ boost / core_trim / regions / families modules)
 ├── enriching/               # Stage 4
+├── scripts/                 # Post-pipeline tooling (ranking, filtering, deliverables) — see scripts/README.md
+├── sequence-matching/       # Standalone surface-parallel aligner (own README)
 ├── run_pipeline.py          # Main orchestrator
-└── pipeline_config.yaml     # Configuration
+├── pipeline_config.yaml     # Default configuration
+├── pipeline_config_production.yaml      # Curated config: production run
+└── pipeline_config_semantic_derge.yaml  # Curated config: semantic Derge run
 ```
 
 ## Configuration

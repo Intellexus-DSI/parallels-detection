@@ -15,16 +15,24 @@ enrichers:
   - name: "wylie_levenshtein"
     enabled: true
     params: {}
-  - name: "mapping_type"
+  - name: "template"          # stock-frame detector; run BEFORE mapping_type (is_template feeds it)
     enabled: true
     params:
-      # Path to embedding output (for dual-layer sim_lexical). Relative to project root.
-      embeddings_dir: "../embedding/output/embeddings_by_line"
-      overlap_textual: 0.40      # Unigram overlap >= this → textual
-      overlap_semantic: 0.25    # Unigram overlap <= this → semantic (with other signals)
-      norm_lev_textual: 0.25    # Normalized Levenshtein <= this → textual
-      norm_lev_semantic: 0.40   # Normalized Levenshtein >= this → semantic
-      bigram_textual: 0.25      # Bigram overlap >= this → textual
-      bigram_semantic: 0.15     # Bigram overlap <= this → semantic
-      sim_lexical_textual: 0.85 # Lexical sim >= this → textual (from dual-layer embeddings)
-      sim_lexical_semantic: 0.55 # Lexical sim <= this + high semantic → semantic
+      min_df: 8               # shared 4-grams count as frames at median DF >= this
+      min_coverage: 0.55      # ...when they cover at least this fraction of both sides
+  - name: "mapping_type"      # calibrated 2026-07-14 on 100 judged audit pairs
+    enabled: true
+    params:
+      overlap_textual: 0.55   # content-unigram Jaccard >= this → textual
+      overlap_semantic: 0.40  # content-unigram Jaccard <= this (with low coverage) → semantic
+      cov_textual: 0.50       # shared-run coverage >= this → textual
+      cov_semantic: 0.35      # shared-run coverage <= this (with low overlap) → semantic
+      norm_lev_textual: 0.30  # normalized Levenshtein <= this → textual
+  - name: "semantic_tier"     # reading priority: A = deep paraphrase, B = partial, C = wording-driven
+    enabled: true
+    params:
+      jaccard_a: 0.30
+      min_syl_a: 10
+      jaccard_c: 0.55
+      norm_lev_c: 0.30
+      cov_c: 0.50

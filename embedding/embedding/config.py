@@ -40,12 +40,12 @@ def get_default_config() -> IndexingConfig:
     
     return IndexingConfig(
         input=InputConfig(
-            segments_dir=Path("../data/05_clean_data/00_tibetan/segmented_output/overlapping/Full_Files"),
+            segments_dir=Path("../segmentation/output/exclusive/Full_Files"),
             text_column="Segmented_Text_EWTS",
             id_column="Segment_ID"
         ),
         embedding=EmbeddingConfig(
-            model_name="Intellexus/Bi-Tib-mbert-v2",
+            model_name="Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2",
             batch_size=32,
             max_length=512,
             normalize=True,

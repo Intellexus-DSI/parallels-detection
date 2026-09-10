@@ -123,7 +123,7 @@ preprocessing:
   strip_chars: "\\_"
 
 input:
-  dir: "test_data/my_documents"
+  dir: "data/my_documents"
   # OR:
   # point_of_comparison: "data/query_docs"
   # corpus: "data/reference_docs"
