@@ -6,12 +6,22 @@ documents its flags and validation history in its docstring (`--help`).
 Label/calibration data referenced by some tools (gold sheets, judged sets)
 lives in `scripts/data/`, which is deliberately **not** tracked in the repo.
 
+## Running the chain from the pipeline
+
+`run_pipeline.py --stage post` runs the precision chain on the boosted/trimmed
+pairs, each step switchable under the config's `post:` block:
+symmetric cap → surface dedup → stock blacklist → rank (`fast_pair_rank.py`)
+→ anchored zones (with zone strength) → in-order alignment inside zones (`zone_align.py`)
+→ line-level row refinement (`row_refine.py`). The hub filter runs only inside
+`anchored_zones.py`; as a standalone step it cut D829↔D106 gold 29 → 19/46.
+
 ## Ranking and scoring
 
 | Script | Purpose |
 |--------|---------|
 | `csls_score.py` | Annotate a pairs CSV with hubness-corrected similarity (CSLS) |
-| `pair_rank.py` | Production pair ranking: comboB (recall band) / comboBT (high band) scores |
+| `fast_pair_rank.py` | **Standing ranker**: same scores as `pair_rank.py`, much faster on large text pairs (12+ min → 1–3 min on KV×AKVy; Spearman 0.996 vs exact on D829↔D106); also emits raw `csls10` for zone strength |
+| `pair_rank.py` | Exact comboB (recall band) / comboBT (high band) ranking — validation baseline for `fast_pair_rank.py` |
 | `pair_rank_big.py` | Corpus-scale `pair_rank` (streaming, bounded memory) |
 | `corpus_rank_driver.py` | Selective corpus ranking: drive `pair_rank_big.py` over corpus-scale output |
 | `query_vs_corpus_detect.py` | Detect semantic parallels between a few query texts and a large corpus |
@@ -20,14 +30,21 @@ lives in `scripts/data/`, which is deliberately **not** tracked in the repo.
 
 | Script | Purpose |
 |--------|---------|
+| `build_blacklist.py` | Build the stock-segment counts `blacklist_filter.py` reads, from embedding stores |
 | `blacklist_filter.py` | Drop pairs where either side is corpus-wide stock (verse-exempt) |
 | `hub_filter.py` | Remove register-overlap (formulaic hub) matches |
-| `surface_dedup.py` | Drop semantic pairs already covered by the surface pipeline |
+| `seq_exclude.py` | Surface-channel dedup by char spans: `index` a sequence-matching CSV, `filter` a text-free offsets CSV, `filter-segments` a pipeline CSV by segment ids (`--coverage`: min share of each side inside surface matches, 0 = any overlap). The pipeline's always-on `surface` stage and the post chain use it (`surface.method: offsets`) |
+| `surface_dedup.py` | The older 3-gram text-containment rule for the same job (`surface.method: containment`) |
 | `corpus_dedup_stream.py` | Corpus-scale streaming variant of `surface_dedup` |
 | `symmetric_cap.py` | Enforce symmetric global top-M caps on a pairs CSV |
 | `corpus_cap_sharded.py` | Sharded symmetric cap for corpus-scale output |
 | `zone_verbatim_filter.py` | Flag or drop near-verbatim zones from a zones CSV |
-| `anchored_zones.py` | Two-pass zone detection: strict finding, generous filling |
+| `anchored_zones.py` | Two-pass zone detection: strict finding, generous filling; zone strength + A/B/C tier when the input is ranked |
+| `zone_align.py` | In-order alignment inside zones (local runs, admitted down to tau 0.65; one nearby partner per segment), then merged rows where the two texts' segment boundaries are out of phase: a row extends into an adjacent unaligned segment, or an unaligned segment between two aligned rows joins both their partners, when two segments read as one text score higher (`span_a`/`span_b`, `align_kind`); precision gates label rows (`gate` = verbatim / lemma / vocab) for the near-quote channel instead of dropping them → `aligned.csv`, the reading unit |
+| `row_refine.py` | Line-level cores (non-contiguous), cross-row links and sentence completion for aligned rows → `aligned_refined.csv` |
+| `row_recut.py` | Moves the cut between consecutive aligned rows to the clause where both texts break (out-of-phase segment boundaries), so both sides mark the same text; adds `recut_a/b`, `recut_shift_*`, `recut_start/end_*` (post `recut:` block) |
+| `corpus_zone_driver.py` | Corpus-scale rank → zones → alignment → row refinement, sharded by text pair; text-free merged outputs with char offsets |
+| `shard_core_trim.py` | Runs core_trim2 over a corpus pairs CSV in parallel row shards (bounded memory), merged in input order |
 
 ## Deliverables
 
@@ -35,6 +52,7 @@ lives in `scripts/data/`, which is deliberately **not** tracked in the repo.
 |--------|---------|
 | `make_region_deliverables.py` | Region-grouped scholar deliverables (standing format since 2026-09-07) |
 | `make_pair_deliverables.py` | Pair-level scholar deliverables from a ranked (+trimmed) CSV |
+| `make_zone_deliverables.py` | Zone and row deliverables (CSV + Word) from `aligned.csv` / `aligned_refined.csv`: bold cores, coloured cross-row links, grey completions |
 | `add_char_offsets.py` | Append char offsets into the EWTS corpus files (also the pipeline's final stage) |
 
 ## Evaluation and input utilities

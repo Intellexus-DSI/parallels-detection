@@ -25,6 +25,7 @@ python run.py --mode waterfall         # legacy full-text mode (slow, no seeding
 | `--config` | `config.yaml`  | Path to the YAML configuration file.                                        |
 | `--mode`   | `seed`         | `seed` (recommended) uses seed-and-extend. Any other value uses the legacy full-text Smith-Waterman waterfall. |
 | `--workers`| `parallel.workers` (else `1`) | Number of parallel processes for pair comparisons. Overrides `parallel.workers` from the config. |
+| `--resume` | off            | Continue a stopped run: skip the pairs listed in `output.done_log` and append to `output.path` (truncating any rows written after the last logged pair). Needs `incremental_csv: true` and `done_log`. |
 
 ## Configuration Reference (`config.yaml`)
 
@@ -94,7 +95,8 @@ In the output CSV, filenames are prefixed with `poc/` or `corpus/` to indicate w
 | `progress_path`          | unset   | If set, run progress (completed pairs, ETA, current pair) is written to this text file instead of showing per-pair output. |
 | `stock_phrase_detection` | `true`  | Classify each match, filling the `stock_phrase`, `mantra`, and `stock_phrase_type` columns. When `false`, those columns are left empty/false. |
 | `write_docx`             | `true`  | Also write a review `.docx` document next to the CSV. |
-| `incremental_csv`        | `false` | Append rows to the CSV as each pair completes instead of holding all results in RAM (rows are not re-sorted globally). |
+| `incremental_csv`        | `false` | Append rows to the CSV as each pair completes, in completion order, instead of holding all results in RAM (rows of one pair stay together; the file is not re-sorted globally). |
+| `done_log`               | unset   | With `incremental_csv`: record each finished pair (and the CSV size after its rows) here, so a stopped run can continue with `--resume`. |
 
 ## Output Format
 

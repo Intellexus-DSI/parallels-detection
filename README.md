@@ -2,6 +2,8 @@
 
 A pipeline for finding semantically similar text segments across Tibetan/Sanskrit corpora.
 
+For a walkthrough of the semantic pipeline (stages, the post chain, output files, corpus runs vs text-pair studies) see [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md). The repository holds code only: no corpus, embeddings, labels or outputs are tracked.
+
 ## Pipeline Overview
 
 ```
@@ -14,13 +16,14 @@ data/*.jsonl → [Segmentation] → [Embedding] → [Detection] → [Boost] → 
 | 2. Embedding | CSV files | NPY embeddings + metadata |
 | 3. Detection | NPY embeddings | CSV with parallel matches |
 | 3b. Boost *(optional)* | pairs CSV | + chain / window recall matches |
-| 3c. Core-trim *(optional)* | pairs CSV | pairs trimmed to their aligned cores |
-| 3d. Regions *(optional)* | pairs CSV | passage-level region pairs |
+| 3c. Surface *(always on)* | pairs CSV + EWTS corpus | surface-level (sequence-matching) matches over the same texts; pairs they cover leave the semantic set (`_semantic.csv`, routed rows in `_surface_rows.csv`) |
+| 3d. Core-trim *(optional)* | pairs CSV | pairs trimmed to their aligned cores |
+| 3e. Regions *(optional)* | pairs CSV | passage-level region pairs |
 | 4. Enriching | CSV from Detection | Enriched CSV with additional fields |
 | 5. Families *(optional)* | enriched CSV | passage-family grouping |
 | 6. Char offsets *(optional)* | enriched CSV | + char offsets into the EWTS corpus files |
 
-Optional stages run when enabled in the config (`boost.enabled`, `core_trim.enabled`, `regions.enabled`, `families.enabled`); char offsets runs when `char_offsets.corpus_dir` is set.
+Optional stages run when enabled in the config (`boost.enabled`, `core_trim.enabled`, `regions.enabled`, `families.enabled`); char offsets runs when `char_offsets.corpus_dir` is set. The surface stage runs on every pipeline run unless `surface.enabled: false`: every semantic run also runs the surface-level algorithm, and everything it finds counts as surface-level (`surface.method`, `surface.coverage`; the post chain re-applies the rule to the aligned rows, writing `aligned_refined_surface.csv` next to `aligned_refined.csv`). It needs the EWTS corpus files (`surface.corpus_dir` or `char_offsets.corpus_dir`); for corpus-scale runs point `surface.matches_csv` at an existing sequence-matching output instead of all-pairs matching inside the run. Inside the post chain the in-order alignment also produces merged rows where the two texts' segment boundaries are out of phase (`post.align.merge_beads`, on by default): two adjacent segments are embedded as one text, and a row extends into an unaligned neighbour, or an unaligned segment joins its neighbours' partners, when that reading scores higher; such rows carry `span_a`/`span_b` and `align_kind`. The alignment's string, quoted-lemma and vocabulary gates label rows instead of dropping them (`post.align.gate_mode: route`): the post chain files them as `aligned_refined_near_quote.csv`, near-quotes with variation that the surface channel does not cover, next to the semantic and surface files.
 
 ## Setup
 
@@ -66,7 +69,7 @@ The pipeline does **not** fetch or install the submodule for you. If it is missi
 # Run full pipeline
 python run_pipeline.py --config pipeline_config.yaml
 
-# Run individual stage (also: boost, core_trim, regions, families, char_offsets)
+# Run individual stage (also: boost, surface, core_trim, regions, families, char_offsets)
 python run_pipeline.py --config pipeline_config.yaml --stage segmentation
 python run_pipeline.py --config pipeline_config.yaml --stage embedding
 python run_pipeline.py --config pipeline_config.yaml --stage detection
@@ -86,6 +89,7 @@ parallels-detection/
 ├── scripts/                 # Post-pipeline tooling (ranking, filtering, deliverables) — see scripts/README.md
 ├── sequence-matching/       # Standalone surface-parallel aligner (own README)
 ├── run_pipeline.py          # Main orchestrator
+├── SEMANTIC_PIPELINE.md     # Semantic pipeline guide
 ├── pipeline_config.yaml     # Default configuration
 ├── pipeline_config_production.yaml      # Curated config: production run
 └── pipeline_config_semantic_derge.yaml  # Curated config: semantic Derge run
@@ -100,31 +104,3 @@ Edit `pipeline_config.yaml` to configure all stages. See stage READMEs for detai
 - Python 3.10+
 - 16+ GB RAM (for large corpora)
 - GPU recommended for embedding stage
-
-## Installation
-
-### Core Dependencies
-
-Install dependencies for each stage:
-
-```bash
-# Segmentation stage
-cd segmentation
-pip install -e .
-
-# Embedding stage  
-cd ../embedding
-pip install -e .
-
-# Detection stage
-cd ../detection
-pip install -e .
-
-# Enriching stage
-cd ../enriching
-pip install -e .
-```
-
-### Required: EWTS conversion (detect_and_convert submodule)
-
-The segmentation stage **requires** the `detect_and_convert` submodule for Tibetan Unicode → EWTS conversion. See **Setup** (step 2) above for how to clone/init the submodule and install it. The pipeline does not fetch or install it for you.
