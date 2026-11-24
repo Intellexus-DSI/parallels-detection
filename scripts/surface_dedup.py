@@ -73,19 +73,36 @@ def main():
         fields = reader.fieldnames
         rows = list(reader)
 
+    # inverted index per file pair: 3-gram -> surface matches whose A side has
+    # it, so each row only tests matches sharing its grams (same result as
+    # testing every match; the all-pairs scan was rows x matches)
+    index = {}
+    for key, surf in surf_by_pair.items():
+        inv = {}
+        for m, (sa, _) in enumerate(surf):
+            for g in sa:
+                inv.setdefault(g, []).append(m)
+        index[key] = inv
+
     kept, dropped = [], 0
     for r in rows:
-        surf = surf_by_pair.get((fid(r.get("file_id_a", "")), fid(r.get("file_id_b", ""))), [])
+        key = (fid(r.get("file_id_a", "")), fid(r.get("file_id_b", "")))
+        surf = surf_by_pair.get(key, [])
         covered = False
         if surf:
             ga = grams(toks(r["parallel_a"]))
             gb = grams(toks(r["parallel_b"]))
-            for sa, sb in surf:
-                ca = len(ga & sa) / len(ga) if ga else 0.0
-                cb = len(gb & sb) / len(gb) if gb else 0.0
-                if ca >= args.containment and cb >= args.containment:
-                    covered = True
-                    break
+            if ga and gb:
+                hits = {}
+                inv = index[key]
+                for g in ga:
+                    for m in inv.get(g, ()):
+                        hits[m] = hits.get(m, 0) + 1
+                for m, n in hits.items():
+                    if n / len(ga) >= args.containment and \
+                            len(gb & surf[m][1]) / len(gb) >= args.containment:
+                        covered = True
+                        break
         if covered:
             dropped += 1
         else:

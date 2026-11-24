@@ -34,6 +34,25 @@ detection:
   device: "auto"                    # "auto", "cuda", or "cpu"
   max_lines_per_file: 200000        # 0 = unlimited, single file
 
+# Stage 3c: Surface channel — ALWAYS ON (set enabled: false to skip). Every semantic
+# run also runs the surface-level (sequence-matching) algorithm over the same texts,
+# and everything it finds is surface-level: those pairs leave the semantic pairs
+# (<pairs>_semantic.csv; the routed ones in <pairs>_surface_rows.csv) and the post
+# chain applies the same rule to the aligned rows (aligned_refined.csv vs
+# aligned_refined_surface.csv). The surface matches themselves are kept in
+# <pairs stem>_surface/surface_matches.csv.
+surface:
+  enabled: true
+  # corpus_dir: "/path/to/ewts_txt"  # EWTS .txt files ({File_ID}.txt); defaults to char_offsets.corpus_dir
+  # matches_csv: null                # an existing sequence-matching CSV instead of running it here
+                                     # (corpus runs: all-pairs over many texts grows quadratically)
+  seq_config: "sequence-matching/config.yaml"
+  method: "offsets"                  # offsets: both sides' char spans lie inside surface matches of the
+                                     #   same text pair (the platform rule) | containment: 3-gram text rule
+  coverage: 0.5                      # offsets: a row is surface-level when >= this share of EACH side
+                                     #   lies inside surface matches (0 = any overlap, the corpus-run rule)
+  containment: 0.5                   # containment method threshold
+
 # Stage 4: Enriching
 enriching:
   input:

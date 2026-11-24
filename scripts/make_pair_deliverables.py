@@ -4,6 +4,12 @@
 Per the standing format (Orna): rows in DOCUMENT ORDER of the query text;
 the confidence cut decides what enters the file, not the ordering.
 
+Default is NO cut (--cut-pct 100). Retested 2026-09-30 on semantic-only
+precision (D829<->D106, eval600 labels): the top-20% comboB/comboBT cut
+LOWERED semantic-only precision (0.37 -> 0.34) while dropping 80% of pairs —
+the ranker separates matches from unrelated pairs, not paraphrase from
+formula. Pass --cut-pct 20 only for the old semantic-or-formulaic triage.
+
 Steps: (1) select band + cut (low band: comboB top --cut-pct; high band:
 comboBT top --cut-pct — written to separate sheets when both present),
 (2) sort by query-segment position, (3) emit docx + csv with columns:
@@ -13,7 +19,7 @@ align_coverage columns from core_trim2 are used when present, else full text.
 
 Usage:
   python make_pair_deliverables.py ranked.csv --title "..." -o OUTDIR/NAME
-  [--cut-pct 20] [--min-rows 30]
+  [--cut-pct 100] [--min-rows 30]
 """
 import argparse
 import csv
@@ -55,7 +61,9 @@ def main():
     ap.add_argument("ranked")
     ap.add_argument("-o", "--outbase", required=True, help="output base path (no extension)")
     ap.add_argument("--title", required=True)
-    ap.add_argument("--cut-pct", type=float, default=20.0)
+    ap.add_argument("--cut-pct", type=float, default=100.0,
+                    help="keep the top N%% of each band by comboB/comboBT (default 100 = "
+                         "no cut; the 20%% cut lowers semantic-only precision)")
     ap.add_argument("--min-rows", type=int, default=30)
     ap.add_argument("--split-rows", type=int, default=25000,
                     help="max table rows per docx; larger selections are split "
@@ -129,9 +137,11 @@ def main():
         if n_docs > 1:
             title += f" (part {di} of {n_docs})"
         doc.add_heading(title, level=1)
+        cut_note = ("All candidates are included; " if args.cut_pct >= 100 else
+                    "Only candidates passing the confidence cut (top "
+                    f"{args.cut_pct:.0f}% of the ranking, minimum {args.min_rows}) are included; ")
         p = doc.add_paragraph(
-            "Rows follow the document order of the query text. Only candidates passing the "
-            f"confidence cut (top {args.cut_pct:.0f}% of the ranking, minimum {args.min_rows}) are included; "
+            "Rows follow the document order of the query text. " + cut_note +
             "the Confidence column (0-1) allows re-sorting by strength. "
             "Align column: how much of the pair the trimmed cores cover (low values = trimming "
             "uncertain, read the full text). Core texts shown; full texts in the CSV.")

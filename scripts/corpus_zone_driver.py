@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Corpus-scale zone/row chain: rank -> anchored zones -> in-order alignment -> row refinement.
+
+The post-stage scripts hold their whole input in memory, which a corpus pairs
+CSV (tens of millions of rows) does not fit. Every step works within one TEXT
+PAIR, so the corpus is cut into shards of whole text pairs (by hash, so each
+shard is a random draw and comboB/comboBT percentiles stay comparable across
+shards) and each shard runs the single-pair scripts unchanged.
+
+  partition  one pass over the pairs CSV -> <workdir>/shards/NNN/pairs.csv
+             (text pairs with < --min-pair-rows matches are left out: their
+             ranks are noise and they rarely form zones)
+  cpu        per shard, --workers at a time, one thread each:
+             fast_pair_rank.py -> anchored_zones.py -> zone_align.py
+  refine     per shard, --gpu-jobs at a time on the GPU: row_refine.py
+  merge      corpus outputs WITHOUT text (ids, scores, segment char offsets
+             when --offsets is given):
+               ranked_scores.csv  every ranked pair with its rank features
+               zones.csv          zones; --offsets adds char spans per side
+               rows.csv           aligned rows; units_a/units_b keep each
+                                  line's state, cosine and link, plus its
+                                  char span inside its segment, no text
+
+Steps resume: a shard step whose output exists is skipped. Usage:
+  corpus_zone_driver.py partition PAIRS.csv [MORE.csv ...] --workdir W [--shards 128] [--jobs 8]
+  corpus_zone_driver.py fit PAIRS.csv [MORE.csv ...] -o template_df.pkl
+  corpus_zone_driver.py cpu    --workdir W --embeddings STORE --corpus-stats P [--workers 22]
+  corpus_zone_driver.py refine --workdir W --embeddings STORE --corpus-stats P [--gpu-jobs 3]
+  corpus_zone_driver.py enrich --workdir W --config RUN_CONFIG.yaml --template-index template_df.pkl
+  corpus_zone_driver.py merge  --workdir W -o OUTDIR [--offsets segment_char_offsets.csv]
+"""
+import argparse
+import csv
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+csv.field_size_limit(10 ** 8)
+HERE = Path(__file__).resolve().parent
+KEEP = ["segment_a_id", "segment_b_id", "similarity", "admitted_by", "file_id_a",
+        "file_id_b", "parallel_a", "parallel_b", "chain_id"]
+TEXT = {"text_tibetan_a", "text_tibetan_b", "parallel_a", "parallel_b", "core_a", "core_b",
+        "core_tibetan_a", "core_tibetan_b", "trimmed_a", "trimmed_b", "region_a_ewts",
+        "region_b_ewts", "completion_a", "completion_b"}
+
+
+def shard_of(fa, fb, n):
+    return int(hashlib.blake2b(f"{fa}\x00{fb}".encode(), digest_size=4).hexdigest(), 16) % n
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] corpus_zone_driver: {msg}", flush=True)
+
+
+_EXCL = None     # (SeqIndex, segment_uid -> (start, end), coverage) when partition --exclude-index
+
+
+def _excluded(row, ia, ib, isa, isb):
+    """Row covered by a sequence-matching match (see seq_exclude.py; --coverage =
+    min share of each side inside surface matches, 0 = any overlap)."""
+    index, seg, coverage = _EXCL
+    a, b = seg.get(row[isa]), seg.get(row[isb])
+    if a is None or b is None:
+        return False                    # no char offsets: cannot tell, keep
+    return index.covered(row[ia], row[ib], a[0], a[1], b[0], b[1], coverage)
+
+
+def _partition_files(job):
+    """One worker: route every row of its input files to its text pair's shard
+    (rows already found by sequence matching are dropped with --exclude-index)."""
+    files, wd, n_shards, wid = job
+    outs, writers, n, dropped = {}, {}, 0, 0
+    for src in files:
+        with open(src, newline="", encoding="utf-8") as f:
+            reader = csv.reader(f)
+            header = next(reader)
+            idx = [header.index(c) if c in header else None for c in KEEP]
+            ia, ib = header.index("file_id_a"), header.index("file_id_b")
+            isa, isb = header.index("segment_a_id"), header.index("segment_b_id")
+            for row in reader:
+                if _EXCL is not None and _excluded(row, ia, ib, isa, isb):
+                    dropped += 1
+                    continue
+                k = shard_of(row[ia], row[ib], n_shards)
+                if k not in writers:
+                    d = wd / f"{k:03d}"
+                    d.mkdir(parents=True, exist_ok=True)
+                    fo = open(d / f"part_{wid:02d}.csv.part", "w", newline="", encoding="utf-8")
+                    outs[k] = fo
+                    writers[k] = csv.writer(fo)
+                    writers[k].writerow(KEEP)
+                writers[k].writerow([row[i] if i is not None else "" for i in idx])
+                n += 1
+    for k, fo in outs.items():
+        fo.close()
+        p = wd / f"{k:03d}" / f"part_{wid:02d}.csv.part"
+        p.replace(p.with_suffix(""))
+    return n, dropped
+
+
+def load_exclusion(index_path, offsets_path, coverage=0.0):
+    sys.path.insert(0, str(HERE))
+    from seq_exclude import SeqIndex, load_offsets
+    return SeqIndex.load(index_path), load_offsets(offsets_path), coverage
+
+
+def partition(args):
+    """One parallel pass over the input CSV(s) (e.g. detection's chunks):
+    shards/NNN/part_WW.csv per worker. Small text pairs are dropped later, per
+    shard (a text pair never spans shards, so its count there is exact)."""
+    global _EXCL
+    from concurrent.futures import ProcessPoolExecutor
+    wd = Path(args.workdir) / "shards"
+    wd.mkdir(parents=True, exist_ok=True)
+    files = list(args.pairs)
+    if args.exclude_index:
+        if not args.offsets:
+            sys.exit("partition: --exclude-index needs --offsets (segment_char_offsets.csv)")
+        _EXCL = load_exclusion(args.exclude_index, args.offsets, args.coverage)   # inherited by the forked workers
+        log(f"excluding rows covered by {args.exclude_index} (coverage >= {args.coverage})")
+    jobs = [(files[w::args.jobs], wd, args.shards, w) for w in range(args.jobs)]
+    with ProcessPoolExecutor(max_workers=args.jobs) as ex:
+        res = list(ex.map(_partition_files, jobs))
+    n, dropped = sum(r[0] for r in res), sum(r[1] for r in res)
+    with open(Path(args.workdir) / "partition.json", "w") as f:
+        json.dump({"pairs": n, "excluded_by_sequence_matching": dropped,
+                   "exclude_index": args.exclude_index, "coverage": args.coverage, "inputs": len(files),
+                   "shards": args.shards, "min_pair_rows": args.min_pair_rows}, f, indent=1)
+    log(f"partition done: {n:,} pairs ({dropped:,} excluded) from {len(files)} files -> {args.shards} shards")
+
+
+def prepare(d, min_rows):
+    """Merge a shard's partition parts into pairs.csv, without text pairs that
+    have fewer than min_rows matches. Returns the number of rows kept."""
+    parts = sorted(d.glob("part_*.csv"))
+    counts = Counter()
+    for p in parts:
+        with open(p, newline="", encoding="utf-8") as f:
+            reader = csv.reader(f)
+            h = next(reader)
+            ia, ib = h.index("file_id_a"), h.index("file_id_b")
+            for row in reader:
+                counts[(row[ia], row[ib])] += 1
+    n = 0
+    with open(d / "pairs.csv.part", "w", newline="", encoding="utf-8") as fo:
+        w = csv.writer(fo)
+        w.writerow(KEEP)
+        for p in parts:
+            with open(p, newline="", encoding="utf-8") as f:
+                reader = csv.reader(f)
+                next(reader)
+                for row in reader:
+                    if counts[(row[ia], row[ib])] >= min_rows:
+                        w.writerow(row)
+                        n += 1
+    (d / "pairs.csv.part").replace(d / "pairs.csv")
+    with open(d / "prepare.json", "w") as f:
+        json.dump({"pairs": sum(counts.values()), "text_pairs": len(counts),
+                   "kept_pairs": n, "kept_text_pairs":
+                   sum(1 for v in counts.values() if v >= min_rows)}, f)
+    for p in parts:
+        p.unlink()
+    return n
+
+
+def shards(workdir, need=None):
+    """Shard dirs (optionally only those holding file `need`)."""
+    root = Path(workdir) / "shards"
+    if not root.exists():
+        return []
+    out = []
+    for p in sorted(root.iterdir()):
+        if not p.is_dir():
+            continue
+        if need is None or (p / need).exists():
+            out.append(p)
+    return out
+
+
+def has_rows(path):
+    if not path.exists():
+        return False
+    with open(path, encoding="utf-8") as fh:
+        fh.readline()
+        return bool(fh.readline())
+
+
+def run(cmd, logfile, env):
+    with open(logfile, "a") as lf:
+        lf.write("$ " + " ".join(map(str, cmd)) + "\n")
+        lf.flush()
+        return subprocess.call([str(c) for c in cmd], stdout=lf, stderr=subprocess.STDOUT, env=env)
+
+
+def single_thread_env():
+    env = dict(os.environ)
+    for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+              "NUMBA_NUM_THREADS", "FPR_THREADS"):
+        env[k] = "1"
+    return env
+
+
+def cpu(args):
+    env = single_thread_env()
+    py = args.python
+
+    def one(d):
+        lf = d / "steps.log"
+        if not (d / "pairs.csv").exists() and not (d / "ranked.csv").exists():
+            prepare(d, args.min_pair_rows)
+        if not (d / "ranked.csv").exists() and not has_rows(d / "pairs.csv"):
+            return d.name, "empty"
+        steps = [
+            (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv",
+                                "--embeddings", args.embeddings, "--corpus-stats", args.corpus_stats,
+                                "--band-split", "0.8", "--workers", "1"]
+             + (["--stock", args.stock] if args.stock else [])),
+            (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones",
+                                         "--gap", "8", "--zone-min", "3", "--anchor", "0.75",
+                                         "--slack", "40", "--tier-a", "0.25", "--tier-b", "0.2"]),
+            (d / "aligned.csv", [py, HERE / "zone_align.py", d / "zones" / "zones.csv",
+                                 "--embeddings", args.embeddings, "-o", d / "aligned.csv"]
+             + args.align_args),
+        ]
+        for out, cmd in steps:
+            if out.exists():
+                continue
+            if run(cmd, lf, env):
+                return d.name, f"failed: {Path(cmd[1]).name} (see {lf})"
+        # text-bearing intermediates no later step reads
+        (d / "pairs.csv").unlink(missing_ok=True)
+        (d / "zones" / "zone_pairs.csv").unlink(missing_ok=True)
+        return d.name, "ok"
+
+    todo = shards(args.workdir)
+    t0, failed = time.time(), []
+    with ThreadPoolExecutor(max_workers=args.workers) as ex:
+        for k, (name, status) in enumerate(ex.map(one, todo), 1):
+            if status not in ("ok", "empty"):
+                failed.append((name, status))
+            if k % 16 == 0 or k == len(todo):
+                log(f"cpu {k}/{len(todo)} shards ({time.time() - t0:.0f}s)")
+    if failed:
+        sys.exit(f"cpu: {len(failed)} shards failed, e.g. {failed[:3]}")
+
+
+def refine(args):
+    env = dict(os.environ)
+    env.setdefault("OMP_NUM_THREADS", "2")
+
+    def one(d):
+        out = d / "refined.csv"
+        if out.exists():
+            return d.name, "ok"
+        cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
+               args.embeddings, "-o", out, "--idf-pkl", args.corpus_stats] + args.refine_args
+        return d.name, "ok" if run(cmd, d / "steps.log", env) == 0 else "failed"
+
+    todo = shards(args.workdir, need="aligned.csv")
+    t0, failed = time.time(), []
+    with ThreadPoolExecutor(max_workers=args.gpu_jobs) as ex:
+        for k, (name, status) in enumerate(ex.map(one, todo), 1):
+            if status != "ok":
+                failed.append(name)
+            if k % 8 == 0 or k == len(todo):
+                log(f"refine {k}/{len(todo)} shards ({time.time() - t0:.0f}s)")
+    if failed:
+        sys.exit(f"refine: shards failed: {failed[:5]}")
+
+
+def fit(args):
+    """Template enricher's corpus statistic (4-gram document frequency over the
+    distinct segment texts of ALL input pairs), streamed - the aligned rows are
+    enriched later with this, so their template flags match a full-input run."""
+    import pickle
+    from collections import defaultdict
+    sys.path.insert(0, str(HERE.parent / "enriching"))
+    from src.enrichers.mapping_type import _ngrams, _tokenize_wylie
+    gram_files, fid_codes, seen = defaultdict(set), {}, set()
+    for src in args.pairs:
+        with open(src, newline="", encoding="utf-8") as f:
+            reader = csv.reader(f)
+            h = next(reader)
+            cols = [(h.index("file_id_a"), h.index("parallel_a")),
+                    (h.index("file_id_b"), h.index("parallel_b"))]
+            for row in reader:
+                for fi, ti in cols:
+                    key = (row[fi], row[ti])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    code = fid_codes.setdefault(row[fi], len(fid_codes))
+                    for g in set(_ngrams(_tokenize_wylie(row[ti].strip()))):
+                        gram_files[g].add(code)
+    counts = {g: len(v) for g, v in gram_files.items() if len(v) > 1}
+    tmp = Path(args.output + ".part")
+    with open(tmp, "wb") as f:
+        pickle.dump(counts, f)
+    tmp.replace(args.output)
+    log(f"fit: {len(seen):,} distinct segment texts in {len(fid_codes):,} texts, "
+        f"{len(counts):,} cross-text 4-grams -> {args.output}")
+
+
+def enrich(args):
+    """Enrichers (run config's list; template with --template-index) on each
+    shard's refined rows -> refined_enriched.csv."""
+    import yaml
+    enrichers = [dict(e) for e in yaml.safe_load(open(args.config))["enriching"]["enrichers"]]
+    for e in enrichers:
+        if e["name"] == "template":
+            e.setdefault("params", {})["index_path"] = str(args.template_index)
+    env = dict(os.environ)
+    env["OMP_NUM_THREADS"] = "1"
+
+    def one(d):
+        out = d / "refined_enriched.csv"
+        if out.exists() or not has_rows(d / "refined.csv"):
+            return d.name, "ok"
+        cfg = d / "enrich.yaml"
+        with open(cfg, "w") as f:
+            yaml.dump({"input": {"path": str(d / "refined.csv"), "format": "csv"},
+                       "output": {"path": str(out), "format": "csv", "max_lines_per_file": 0,
+                                  "encoding": "utf-8"},
+                       "enrichers": enrichers}, f, allow_unicode=True)
+        rc = subprocess.call([args.python, "-m", "src.cli", "--config", str(cfg)],
+                             cwd=HERE.parent / "enriching", env=env,
+                             stdout=open(d / "steps.log", "a"), stderr=subprocess.STDOUT)
+        return d.name, "ok" if rc == 0 else "failed"
+
+    todo = shards(args.workdir, need="refined.csv")
+    t0, failed = time.time(), []
+    with ThreadPoolExecutor(max_workers=args.jobs) as ex:
+        for k, (name, status) in enumerate(ex.map(one, todo), 1):
+            if status != "ok":
+                failed.append(name)
+            if k % 32 == 0 or k == len(todo):
+                log(f"enrich {k}/{len(todo)} shards ({time.time() - t0:.0f}s)")
+    if failed:
+        sys.exit(f"enrich: shards failed: {failed[:5]}")
+
+
+def load_offsets(path):
+    """(File_ID, position) -> (start, end) from add_char_offsets' segment lookup."""
+    off = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if r["start"] != "":
+                off[(r["file"], int(r["segment_uid"].rsplit("_", 1)[1]))] = (int(r["start"]), int(r["end"]))
+    return off
+
+
+def textless_units(units_json, relabel):
+    """[state, origin, cos, link_id, link_offset, link_cos, start, end]; start/end
+    are char positions inside the unit's own segment text (EWTS). link_id is
+    renumbered by `relabel` (per zone), so ids do not depend on sharding."""
+    out, pos = [], {-1: 0, 0: 0, 1: 0}
+    for u in json.loads(units_json):
+        text, state, origin, cos, lid, off = u[:6]
+        lc = u[6] if len(u) > 6 else ""
+        lid = relabel(lid) if lid != "" else ""
+        s = pos[int(origin)]
+        pos[int(origin)] = s + len(text)
+        out.append([state, origin, cos, lid, off, lc, s, s + len(text)])
+    return json.dumps(out)
+
+
+def merge(args):
+    outdir = Path(args.output)
+    outdir.mkdir(parents=True, exist_ok=True)
+    off = load_offsets(args.offsets) if args.offsets else None
+    sh = shards(args.workdir)
+
+    excl = None
+    if args.exclude_index:
+        sys.path.insert(0, str(HERE))
+        from seq_exclude import SeqIndex
+        excl = SeqIndex.load(args.exclude_index)
+    dropped = Counter()
+
+    def concat(name, src, extra=None):
+        # shards without zones/rows write shorter headers: use the widest one
+        files = [d / src for d in sh if (d / src).exists()]
+        heads = []
+        for p in files:
+            with open(p, newline="", encoding="utf-8") as f:
+                heads.append(next(csv.reader(f), []))
+        base = max(heads, key=len) if heads else []
+        cols = [c for c in base if c not in TEXT] + (extra[0] if extra else [])
+        n = 0
+        with open(outdir / name, "w", newline="", encoding="utf-8") as fo:
+            w = csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore")
+            w.writeheader()
+            for p in files:
+                with open(p, newline="", encoding="utf-8") as f:
+                    reader = csv.DictReader(f)
+                    if extra and not set(base) <= set(reader.fieldnames or []):
+                        continue                      # header-only file of an empty shard
+                    for r in reader:
+                        rec = {c: r[c] for c in cols if c in r}
+                        if extra:
+                            more = extra[1](r)
+                            if more is None:            # excluded
+                                dropped[name] += 1
+                                continue
+                            rec.update(more)
+                        w.writerow(rec)
+                        n += 1
+        log(f"merge {name}: {n:,} rows" + (f" ({dropped[name]:,} excluded)" if dropped[name] else ""))
+
+    concat("ranked_scores.csv", "ranked.csv")
+
+    def zone_off(r):
+        if off is None:
+            return {}
+        out = {}
+        for s in "ab":
+            a = off.get((r[f"file_id_{s}"], int(r[f"{s}_start"])))
+            b = off.get((r[f"file_id_{s}"], int(r[f"{s}_end"])))
+            out[f"char_start_{s}"] = a[0] if a else ""
+            out[f"char_end_{s}"] = b[1] if b else ""
+        return out
+    concat("zones.csv", Path("zones") / "zones.csv",
+           (["char_start_a", "char_end_a", "char_start_b", "char_end_b"], zone_off))
+
+    links = {}
+
+    def row_extra(r):
+        zone = links.setdefault(r["zone_id"], {})
+        relabel = lambda lid: zone.setdefault(lid, len(zone) + 1)
+        rec = {"units_a": textless_units(r["units_a"], relabel),
+               "units_b": textless_units(r["units_b"], relabel)}
+        for s in "ab":
+            c = json.loads(r[f"completion_{s}"]) if r.get(f"completion_{s}") else {}
+            rec[f"completion_chars_{s}"] = f'{len(c.get("pre", ""))}/{len(c.get("suf", ""))}' if c else ""
+            if off is not None:
+                fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
+                o = off.get((fid, pos))
+                rec[f"start_{s}"], rec[f"end_{s}"] = (o if o else ("", ""))
+        # zone_align re-scores every segment pair inside a zone, so a row can
+        # land on a pair the partition excluded: drop those here too
+        if excl is not None and rec.get("start_a", "") != "" and rec.get("start_b", "") != "" \
+                and excl.covered(r["file_id_a"], r["file_id_b"], rec["start_a"], rec["end_a"],
+                                 rec["start_b"], rec["end_b"], args.coverage):
+            return None
+        return rec
+    cols = ["completion_chars_a", "completion_chars_b"] + (
+        ["start_a", "end_a", "start_b", "end_b"] if off is not None else [])
+    rows_src = "refined_enriched.csv" if any((d / "refined_enriched.csv").exists() for d in sh) \
+        else "refined.csv"
+    concat("rows.csv", rows_src, (cols, row_extra))
+    if excl is not None:
+        with open(outdir / "rows_excluded.json", "w") as f:
+            json.dump({"rows_excluded_by_sequence_matching": dropped["rows.csv"]}, f)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("partition")
+    p.add_argument("pairs", nargs="+")
+    p.add_argument("--workdir", required=True)
+    p.add_argument("--shards", type=int, default=128)
+    p.add_argument("--jobs", type=int, default=8)
+    p.add_argument("--min-pair-rows", type=int, default=20)
+    p.add_argument("--exclude-index", default=None,
+                   help="seq_exclude.py index: drop pairs sequence matching already found")
+    p.add_argument("--offsets", default=None, help="segment_char_offsets.csv (with --exclude-index)")
+    p.add_argument("--coverage", type=float, default=0.0,
+                   help="with --exclude-index: min share of each side inside surface matches "
+                        "(0 = any overlap, the 2026-10-09 noseq run; the pipeline's surface.coverage is 0.5)")
+    p = sub.add_parser("fit")
+    p.add_argument("pairs", nargs="+")
+    p.add_argument("-o", "--output", required=True)
+    p = sub.add_parser("enrich")
+    p.add_argument("--workdir", required=True)
+    p.add_argument("--config", required=True, help="pipeline config with an enriching block")
+    p.add_argument("--template-index", required=True)
+    p.add_argument("--jobs", type=int, default=8)
+    p.add_argument("--python", default=sys.executable)
+    for name in ("cpu", "refine"):
+        p = sub.add_parser(name)
+        p.add_argument("--workdir", required=True)
+        p.add_argument("--embeddings", required=True)
+        p.add_argument("--corpus-stats", required=True)
+        p.add_argument("--stock", default=None)
+        p.add_argument("--python", default=sys.executable)
+        p.add_argument("--workers", type=int, default=22)
+        p.add_argument("--gpu-jobs", type=int, default=3)
+        p.add_argument("--align-args", default="",
+                       help="extra zone_align.py options, one quoted string")
+        p.add_argument("--refine-args", default="",
+                       help="extra row_refine.py options, one quoted string")
+        p.add_argument("--min-pair-rows", type=int, default=20,
+                       help="text pairs with fewer matches are not ranked or zoned")
+    p = sub.add_parser("merge")
+    p.add_argument("--workdir", required=True)
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--offsets", default=None)
+    p.add_argument("--exclude-index", default=None,
+                   help="drop aligned rows sequence matching already found (needs --offsets)")
+    p.add_argument("--coverage", type=float, default=0.0,
+                   help="with --exclude-index: min share of each side inside surface matches (0 = any overlap)")
+    args = ap.parse_args()
+    if args.cmd in ("cpu", "refine"):
+        args.align_args = args.align_args.split()
+        args.refine_args = args.refine_args.split()
+    {"partition": partition, "fit": fit, "cpu": cpu, "refine": refine, "enrich": enrich,
+     "merge": merge}[args.cmd](args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

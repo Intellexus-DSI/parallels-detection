@@ -4,8 +4,8 @@ import os
 import re
 import itertools
 import time
-from collections import OrderedDict, defaultdict, deque
-from concurrent.futures import ProcessPoolExecutor
+from collections import OrderedDict, defaultdict
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from datetime import datetime
 import yaml
 import pandas as pd
@@ -843,28 +843,33 @@ def _compare_pair(pair):
 
 def _windowed_pair_results(pool, pairs, window):
     """
-    Yield (pair, rows) in input order while keeping at most `window` pairs
-    in flight. pool.map would submit every pair up-front and pin completed
-    results inside pending futures behind a slow earlier pair.
+    Yield (pair, rows) as pairs finish, keeping at most `window` pairs in
+    flight. Completion order, not input order: yielding in input order left
+    most workers idle behind one slow pair (a huge text at the head of the
+    queue), ~80% idle on the 2026-10 corpus all-vs-all.
     """
-    pending = deque()
-    for pair in pairs:
-        if len(pending) >= window:
-            done_pair, future = pending.popleft()
-            yield done_pair, future.result()
-        pending.append((pair, pool.submit(_compare_pair, pair)))
+    pending = {}
+    it = iter(pairs)
+    for pair in itertools.islice(it, window):
+        pending[pool.submit(_compare_pair, pair)] = pair
     while pending:
-        done_pair, future = pending.popleft()
-        yield done_pair, future.result()
+        done, _ = wait(pending, return_when=FIRST_COMPLETED)
+        for future in done:
+            pair = pending.pop(future)
+            nxt = next(it, None)
+            if nxt is not None:
+                pending[pool.submit(_compare_pair, nxt)] = nxt
+            yield pair, future.result()
 
 
 class ProgressFile:
     """Write run progress to a text file instead of showing a progress bar."""
 
-    def __init__(self, path, total):
+    def __init__(self, path, total, completed=0):
         self.path = path
         self.total = total
-        self.completed = 0
+        self.completed = completed
+        self._resumed = completed
         self.matches = 0
         self.start = time.monotonic()
         self._last_write = 0.0
@@ -891,7 +896,7 @@ class ProgressFile:
     def _write(self, current_pair):
         elapsed = time.monotonic() - self.start
         pct = 100.0 * self.completed / self.total if self.total else 100.0
-        rate = self.completed / elapsed if elapsed > 0 else 0.0
+        rate = (self.completed - self._resumed) / elapsed if elapsed > 0 else 0.0
         remaining = (self.total - self.completed) / rate if rate > 0 else 0.0
         lines = [
             f"updated: {datetime.now().isoformat(timespec='seconds')}",
@@ -917,26 +922,55 @@ def _format_duration(seconds):
 
 
 class ResultCsvWriter:
-    """Append match rows to CSV as pairs complete, without holding all results in RAM."""
+    """Append match rows to CSV as pairs complete, without holding all results in RAM.
 
-    def __init__(self, path):
+    With a done log, each finished pair is recorded there after its rows are
+    flushed to the CSV, so the log never claims a pair whose rows are not on
+    disk; `append=True` continues an earlier run's CSV (see --resume).
+    """
+
+    def __init__(self, path, done_log=None, append=False):
         self.path = path
         self.count = 0
         parent = os.path.dirname(path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        self._file = open(path, "w", newline="", encoding="utf-8")
+        self._file = open(path, "a" if append else "w", newline="", encoding="utf-8")
         self._writer = csv.DictWriter(self._file, fieldnames=RESULT_COLUMNS)
-        self._writer.writeheader()
+        if not append:
+            self._writer.writeheader()
+        self._done = open(done_log, "a" if append else "w", encoding="utf-8") if done_log else None
 
-    def write_rows(self, rows):
-        if not rows:
-            return
-        self._writer.writerows(rows)
-        self.count += len(rows)
+    def write_rows(self, rows, pair=None):
+        if rows:
+            self._writer.writerows(rows)
+            self.count += len(rows)
+        if self._done is not None and pair is not None:
+            self._file.flush()
+            size = os.fstat(self._file.fileno()).st_size
+            self._done.write(f"{pair[0]}\t{pair[1]}\t{size}\n")
+            self._done.flush()
 
     def close(self):
         self._file.close()
+        if self._done is not None:
+            self._done.close()
+
+
+def load_done_pairs(path):
+    """(done pairs, CSV size after the last of them) from a done log of
+    file_a<TAB>file_b<TAB>csv_bytes lines; a torn last line is ignored."""
+    done, size = set(), None
+    if not path or not os.path.exists(path):
+        return done, size
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if not line.endswith("\n") or len(parts) != 3:
+                continue
+            done.add((parts[0], parts[1]))
+            size = int(parts[2])
+    return done, size
 
 
 # ---------------------------------------------------------------------------
@@ -953,6 +987,11 @@ def main():
         default=None,
         help="Number of parallel processes for pair comparisons (default: 1, or parallel.workers in config)",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue a stopped incremental run: skip pairs in output.done_log, append to output.path",
+    )
     args = parser.parse_args()
 
     with open(args.config, "r") as f:
@@ -964,6 +1003,9 @@ def main():
     stock_phrase_detection = config.get("output", {}).get("stock_phrase_detection", True)
     write_docx = config.get("output", {}).get("write_docx", True)
     incremental_csv = config.get("output", {}).get("incremental_csv", False)
+    done_log = config.get("output", {}).get("done_log")
+    if args.resume and not (incremental_csv and done_log):
+        raise ValueError("--resume needs output.incremental_csv: true and output.done_log")
 
     seed_cfg = config.get("seeding", {})
     seed_k = seed_cfg.get("k", 15)
@@ -1027,13 +1069,27 @@ def main():
     n_skipped = n_before - len(pairs)
     if n_skipped:
         print(f"Skipping {n_skipped} pair(s) where both documents are identical (same full text).")
+    n_total = len(pairs)
+    n_done = 0
+    if args.resume:
+        done, csv_size = load_done_pairs(done_log)
+        if csv_size is None or not os.path.exists(output_path):
+            raise ValueError(f"--resume: no usable done log {done_log} / output {output_path}")
+        if os.path.getsize(output_path) > csv_size:
+            # rows of pairs that were in flight when the run stopped
+            print(f"Resuming: truncating {output_path} to {csv_size} bytes (unlogged tail).")
+            os.truncate(output_path, csv_size)
+        pairs = [p for p in pairs if p not in done]
+        n_done = n_total - len(pairs)
+        print(f"Resuming: {n_done} pair(s) already done per {done_log}; appending to {output_path}.")
     print(f"Comparing {len(pairs)} pair(s) with {workers} worker(s), token_mode={token_mode}.")
     if progress_path:
         print(f"Progress file: {progress_path}")
 
     all_matches = [] if not incremental_csv else None
-    result_writer = ResultCsvWriter(output_path) if incremental_csv else None
-    progress = ProgressFile(progress_path, len(pairs)) if progress_path else None
+    result_writer = (ResultCsvWriter(output_path, done_log=done_log, append=args.resume)
+                     if incremental_csv else None)
+    progress = ProgressFile(progress_path, n_total, completed=n_done) if progress_path else None
     worker_config = {
         "mode": args.mode,
         "match_score": algo.get("match_score", 1.0),
@@ -1057,7 +1113,7 @@ def main():
         for file_a, file_b in pairs:
             rows = _compare_pair((file_a, file_b))
             if result_writer:
-                result_writer.write_rows(rows)
+                result_writer.write_rows(rows, (file_a, file_b))
             else:
                 all_matches.extend(rows)
             if progress:
@@ -1068,11 +1124,11 @@ def main():
             initializer=_init_compare_worker,
             initargs=(documents, worker_config),
         ) as pool:
-            window = workers * 2
+            window = workers * 4
             if progress or result_writer:
                 for (file_a, file_b), rows in _windowed_pair_results(pool, pairs, window):
                     if result_writer:
-                        result_writer.write_rows(rows)
+                        result_writer.write_rows(rows, (file_a, file_b))
                     elif all_matches is not None:
                         all_matches.extend(rows)
                     if progress:

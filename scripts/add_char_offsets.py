@@ -28,7 +28,10 @@ csv.field_size_limit(10**9)
 
 # [\[1b.1\]] or [\[1b.1\]{D1}{D1-1}]
 MARKER_RE = re.compile(r"\[\\\[[^\]]*\\\](?:\{[^}]*\})*\]")
-BRACE_RE = re.compile(r"\{[^}]*\}")
+# short {D…}/{D…-n} tokens only: an apparatus '{' orphaned by a page marker
+# (`[\[171b.5\]{]go rims [,]go rim [}]`) must not pair with a '}' pages later —
+# the unbounded form masked 400k of D3794's 457k chars
+BRACE_RE = re.compile(r"\{[^{}\[\]\n]{0,40}\}")
 # critical-apparatus markers like [{]archaic [,]modern [}] — the bracketed
 # punctuation tokens themselves are noise, but the text between them is real
 # (the pipeline kept both variant readings inline).
@@ -279,6 +282,13 @@ def cmd_build(args):
         sys.exit("no segments matched — check --corpus")
 
 
+# Text-bearing columns (Tibetan Unicode or EWTS); --drop-text leaves them out
+# of the final output, which then carries ids, scores and offsets only.
+TEXT_COLS = {"text_tibetan_a", "text_tibetan_b", "parallel_a", "parallel_b",
+             "core_a", "core_b", "core_tibetan_a", "core_tibetan_b",
+             "trimmed_a", "trimmed_b"}
+
+
 def cmd_apply(args):
     lookup = {}
     with open(args.offsets, newline="", encoding="utf-8") as f:
@@ -297,7 +307,9 @@ def cmd_apply(args):
         header = next(reader)
         ia = header.index("segment_a_id")
         ib = header.index("segment_b_id")
-        writer.writerow(header + new_cols)
+        keep = [i for i, c in enumerate(header)
+                if not (args.drop_text and c in TEXT_COLS)]
+        writer.writerow([header[i] for i in keep] + new_cols)
         for row in reader:
             a = lookup.get(row[ia])
             b = lookup.get(row[ib])
@@ -309,7 +321,7 @@ def cmd_apply(args):
                 b = ("", "")
             la = a[1] - a[0] if a[0] != "" else ""
             lb = b[1] - b[0] if b[0] != "" else ""
-            writer.writerow(row + [a[0], a[1], b[0], b[1], la, lb])
+            writer.writerow([row[i] for i in keep] + [a[0], a[1], b[0], b[1], la, lb])
             n += 1
             if n % 1000000 == 0:
                 print(f"  {n} rows...", flush=True)
@@ -337,6 +349,9 @@ def main():
     a.add_argument("--out", required=True)
     a.add_argument("--encoding", default="utf-16-le", help="encoding of the enriched CSV")
     a.add_argument("--limit", type=int, default=0, help="stop after N rows (testing)")
+    a.add_argument("--drop-text", action="store_true",
+                   help="leave the Tibetan/EWTS text columns out of the output "
+                        "(ids, scores and char offsets only)")
     a.set_defaults(func=cmd_apply)
 
     args = p.parse_args()

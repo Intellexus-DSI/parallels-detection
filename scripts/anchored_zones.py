@@ -17,6 +17,15 @@ regions kept and 3/33 scholar-rejected ones. zone_min=2 doubles the false
 zones for +1 gold row; anchor 0.72 adds false zones and loses a genuine
 one. Widening slack past ~48 starts admitting junk.
 
+RANK (deck slide 23): zone strength = mean of the zone's best three csls10
++ 0.01 per matched pair (capped at 10); tier A >= --tier-a > B >= --tier-b
+> C. Needs a ranked input (fast_pair_rank.py adds csls10); otherwise the
+strength/tier columns stay empty. Tibetan tier cuts (0.25 / 0.20) were fitted 2026-09-30 on
+D829<->D106 (31 zones): the four gold-bearing, scholar-genuine zones score
+0.27-0.28, rejected ones <= 0.24; the Sanskrit cuts (0.45 / 0.30, skt zones.py)
+put every Tibetan zone in C. Provisional — one text pair. Rows keep document order — strength is a
+column for re-sorting, not the output order.
+
 Usage:
   python scripts/anchored_zones.py pairs.csv -o zones_dir/
 Outputs: zones.csv (one row per zone, aggregated text + stats) and
@@ -24,6 +33,7 @@ zone_pairs.csv (re-admitted pairs, zone_id column added).
 """
 
 import argparse
+import bisect
 import csv
 import os
 import sys
@@ -65,23 +75,44 @@ def hub_filter(rows, gap=8, hub=3, extreme=6, hi_band=0.78):
 
 
 def cluster(rows, gap):
+    """Single-linkage groups: two matches connect when both positions are
+    within `gap`. Grid union-find (each match checks the 3x3 neighbouring
+    cells), linear in the number of matches — the old pairwise scan was
+    quadratic and stalled on 60k-match text pairs. Groups come back in the
+    same order as before: by their first match in (a, b) order."""
     rows = sorted(rows, key=lambda r: (r["_ia"], r["_ib"]))
-    regions = []
-    for r in rows:
-        placed = None
-        for reg in regions:
-            if any(abs(r["_ia"] - m["_ia"]) <= gap and abs(r["_ib"] - m["_ib"]) <= gap
-                   for m in reg):
-                if placed is None:
-                    reg.append(r)
-                    placed = reg
-                else:  # r bridges two clusters: merge
-                    placed.extend(reg)
-                    reg.clear()
-        regions = [g for g in regions if g]
-        if placed is None:
-            regions.append([r])
-    return regions
+    parent = list(range(len(rows)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    size = gap + 1
+    grid = defaultdict(list)
+    for i, r in enumerate(rows):
+        grid[(r["_ia"] // size, r["_ib"] // size)].append(i)
+    for (cx, cy), members in grid.items():
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                other = grid.get((cx + dx, cy + dy))
+                if not other:
+                    continue
+                for i in members:
+                    ri = rows[i]
+                    for j in other:
+                        if j <= i:
+                            continue
+                        rj = rows[j]
+                        if abs(ri["_ia"] - rj["_ia"]) <= gap and abs(ri["_ib"] - rj["_ib"]) <= gap:
+                            a, b = find(i), find(j)
+                            if a != b:
+                                parent[max(a, b)] = min(a, b)
+    groups = defaultdict(list)
+    for i in range(len(rows)):
+        groups[find(i)].append(rows[i])
+    return [groups[k] for k in sorted(groups)]
 
 
 def main():
@@ -96,6 +127,10 @@ def main():
                     help="min max-similarity per zone (default 0.75)")
     ap.add_argument("--slack", type=int, default=40,
                     help="re-admission margin around zones, in segments (default 40)")
+    ap.add_argument("--tier-a", type=float, default=0.25,
+                    help="zone strength for tier A (default 0.25)")
+    ap.add_argument("--tier-b", type=float, default=0.20,
+                    help="zone strength for tier B (default 0.20)")
     args = ap.parse_args()
 
     with open(args.pairs, encoding="utf-8") as f:
@@ -107,6 +142,11 @@ def main():
         r["_ib"] = seg_index(r["segment_b_id"])
         r["_sim"] = float(r["similarity"])
         r["_pair"] = (r["file_id_a"], r["file_id_b"])
+
+    has_csls = "csls10" in fields
+    if not has_csls:
+        print("anchored_zones: input has no csls10 column (not ranked) — "
+              "strength/tier left empty", file=sys.stderr)
 
     byfp = defaultdict(list)
     for r in rows:
@@ -121,24 +161,37 @@ def main():
                  if len(g) >= args.zone_min and max(m["_sim"] for m in g) >= args.anchor]
         # each pair goes to exactly one zone: the one whose core box is nearest
         zinfo = []
-        for g in zones:
-            n_zones += 1
+        for k, g in enumerate(zones, 1):     # numbered within the text pair, so ids
+            n_zones += 1                     # do not depend on what else is in the input
             zinfo.append({
-                "zid": f"{fa}-{fb}-z{n_zones:04d}", "core": g,
+                "zid": f"{fa}-{fb}-z{k:04d}", "core": g,
                 "ca0": min(m["_ia"] for m in g), "ca1": max(m["_ia"] for m in g),
                 "cb0": min(m["_ib"] for m in g), "cb1": max(m["_ib"] for m in g)})
-        members = defaultdict(list)
-        for r in prs:
-            best, best_d = None, None
-            for z in zinfo:
+        # rows sorted by a-position once; each zone reads its slack window by
+        # bisection (was: every row x every zone)
+        by_a = sorted(prs, key=lambda r: r["_ia"])
+        a_keys = [r["_ia"] for r in by_a]
+
+        def window(a0, a1, b0, b1):
+            lo, hi = bisect.bisect_left(a_keys, a0), bisect.bisect_right(a_keys, a1)
+            return [r for r in by_a[lo:hi] if b0 <= r["_ib"] <= b1]
+
+        # each pair goes to the zone whose core box is nearest (first zone wins ties)
+        best = {}
+        for z in zinfo:
+            for r in window(z["ca0"] - args.slack, z["ca1"] + args.slack,
+                            z["cb0"] - args.slack, z["cb1"] + args.slack):
                 da = max(z["ca0"] - r["_ia"], r["_ia"] - z["ca1"], 0)
                 db = max(z["cb0"] - r["_ib"], r["_ib"] - z["cb1"], 0)
-                if da <= args.slack and db <= args.slack:
-                    d = da + db
-                    if best is None or d < best_d:
-                        best, best_d = z, d
-            if best is not None:
-                members[best["zid"]].append(r)
+                d = da + db
+                cur = best.get(id(r))
+                if cur is None or d < cur[0]:
+                    best[id(r)] = (d, z["zid"], r)
+        members = defaultdict(list)
+        for r in prs:
+            hit = best.get(id(r))
+            if hit is not None:
+                members[hit[1]].append(r)
         for z in zinfo:
             g = z["core"]
             zid = z["zid"]
@@ -147,15 +200,24 @@ def main():
             uniq_mem = members.get(zid, [])
             a0, a1 = z["ca0"] - args.slack, z["ca1"] + args.slack
             b0, b1 = z["cb0"] - args.slack, z["cb1"] + args.slack
-            mem = [r for r in prs if a0 <= r["_ia"] <= a1 and b0 <= r["_ib"] <= b1]
+            mem = window(a0, a1, b0, b1)
             if not mem:
                 continue
             for r in uniq_mem:
                 pair_rows.append({**{k: r[k] for k in fields}, "zone_id": zid})
+            strength, tier = "", ""
+            if has_csls:
+                cs = sorted((float(m["csls10"]) for m in mem if m.get("csls10") not in ("", None)),
+                            reverse=True)
+                if cs:
+                    v = sum(cs[:3]) / len(cs[:3]) + 0.01 * min(len(mem), 10)
+                    strength = f"{v:.4f}"
+                    tier = "A" if v >= args.tier_a else "B" if v >= args.tier_b else "C"
             zone_rows.append({
                 "zone_id": zid, "file_id_a": fa, "file_id_b": fb,
                 "n_core_matches": len(g), "n_matches": len(mem),
                 "max_similarity": f"{max(m['_sim'] for m in mem):.4f}",
+                "strength": strength, "tier": tier,
                 "a_start": min(m["_ia"] for m in mem), "a_end": max(m["_ia"] for m in mem),
                 "b_start": min(m["_ib"] for m in mem), "b_end": max(m["_ib"] for m in mem),
                 "region_a_ewts": " ".join(x[1] for x in sorted(
