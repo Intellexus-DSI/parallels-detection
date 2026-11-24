@@ -78,3 +78,41 @@ textual_semantic_filtering.pptx
 jamdpal_sequence_matching_report.txt
 sequence-matching/corpus_split_analysis*
 sequence-matching/corpus_volume_map.*
+
+# Data safety net — no corpus, embeddings, labels or deliverables in the repo.
+# (Force-add with `git add -f` if a small fixture is ever really needed.)
+segmented_texts/
+*.jsonl
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.docx
+*.pptx
+*.pdf
+*.npy
+*.npz
+*.parquet
+*.pkl
+*.pickle
+*.faiss
+*.index
+*.h5
+*.pt
+*.bin
+*.safetensors
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+
+# Backups, logs, scratch
+*.bak
+*.bak_*
+*.log
+*.tmp
+nohup.out
+.pytest_cache/
+.ipynb_checkpoints/
+sequence-matching/bjornpixel/
