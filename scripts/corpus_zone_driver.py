@@ -12,6 +12,8 @@ shards) and each shard runs the single-pair scripts unchanged.
              ranks are noise and they rarely form zones)
   cpu        per shard, --workers at a time, one thread each:
              fast_pair_rank.py -> anchored_zones.py -> zone_align.py
+  align      (after `cpu --skip-align`) zone_align.py per shard, --gpu-jobs at a
+             time: its merged beads load the encoder, one model per process
   refine     per shard, --gpu-jobs at a time on the GPU: row_refine.py, then
              row_recut.py (boundary re-cut between consecutive rows; --no-recut
              to skip; with --offsets and --corpus the re-cut char spans are kept
@@ -214,6 +216,40 @@ def single_thread_env():
     return env
 
 
+def align_step(d, args):
+    return (d / "aligned.csv", [args.python, HERE / "zone_align.py", d / "zones" / "zones.csv",
+                                "--embeddings", args.embeddings, "-o", d / "aligned.csv.part"]
+            + args.align_args)
+
+
+def align(args):
+    """zone_align per shard, --gpu-jobs at a time: its merged beads encode
+    segment bigrams with the encoder, one model per process, so it runs in the
+    small GPU pool instead of the wide CPU pool (`cpu --skip-align` first)."""
+    env = dict(os.environ)
+    env.setdefault("OMP_NUM_THREADS", "2")
+
+    def one(d):
+        out, cmd = align_step(d, args)
+        if out.exists():
+            return d.name, "ok"
+        if run(cmd, d / "steps.log", env) != 0:
+            return d.name, "failed"
+        Path(str(out) + ".part").replace(out)
+        return d.name, "ok"
+
+    todo = [d for d in shards(args.workdir, need="zones/zones.csv")]
+    t0, failed = time.time(), []
+    with ThreadPoolExecutor(max_workers=args.gpu_jobs) as ex:
+        for k, (name, status) in enumerate(ex.map(one, todo), 1):
+            if status != "ok":
+                failed.append(name)
+            if k % 8 == 0 or k == len(todo):
+                log(f"align {k}/{len(todo)} shards ({time.time() - t0:.0f}s)")
+    if failed:
+        sys.exit(f"align: shards failed: {failed[:5]}")
+
+
 def cpu(args):
     env = single_thread_env()
     py = args.python
@@ -234,10 +270,9 @@ def cpu(args):
             (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones.part",
                                          "--gap", "8", "--zone-min", "3", "--anchor", "0.75",
                                          "--slack", "40", "--tier-a", "0.25", "--tier-b", "0.2"]),
-            (d / "aligned.csv", [py, HERE / "zone_align.py", d / "zones" / "zones.csv",
-                                 "--embeddings", args.embeddings, "-o", d / "aligned.csv.part"]
-             + args.align_args),
         ]
+        if not args.skip_align:
+            steps.append(align_step(d, args))
         for out, cmd in steps:
             if out.exists():
                 continue
@@ -552,7 +587,7 @@ def main():
     p.add_argument("--template-index", required=True)
     p.add_argument("--jobs", type=int, default=8)
     p.add_argument("--python", default=sys.executable)
-    for name in ("cpu", "refine"):
+    for name in ("cpu", "align", "refine"):
         p = sub.add_parser(name)
         p.add_argument("--workdir", required=True)
         p.add_argument("--embeddings", required=True)
@@ -567,6 +602,8 @@ def main():
                        help="extra zone_align.py options, one quoted string")
         p.add_argument("--refine-args", default="",
                        help="extra row_refine.py options, one quoted string")
+        p.add_argument("--skip-align", action="store_true",
+                       help="cpu: stop after the zones; run `align` (GPU pool) next")
         p.add_argument("--no-recut", dest="recut", action="store_false",
                        help="refine: skip row_recut.py after row_refine.py")
         p.add_argument("--recut-args", default="",
@@ -587,11 +624,11 @@ def main():
     p.add_argument("--coverage", type=float, default=0.0,
                    help="with --exclude-index: min share of each side inside surface matches (0 = any overlap)")
     args = ap.parse_args()
-    if args.cmd in ("cpu", "refine"):
+    if args.cmd in ("cpu", "align", "refine"):
         args.align_args = args.align_args.split()
         args.refine_args = args.refine_args.split()
         args.recut_args = args.recut_args.split()
-    {"partition": partition, "fit": fit, "cpu": cpu, "refine": refine, "enrich": enrich,
+    {"partition": partition, "fit": fit, "cpu": cpu, "align": align, "refine": refine, "enrich": enrich,
      "merge": merge}[args.cmd](args)
     return 0
 

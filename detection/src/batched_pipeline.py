@@ -68,6 +68,7 @@ class BatchedPipeline:
         logger.info(f"FAISS device: {self.config.processing.device}")
 
         self._seg_kept = {}
+        self._n_queries = self._n_saturated = 0
 
         if self.config.matching.formulaic_max_files > 0:
             self._formulaic = self._build_formulaic_set(
@@ -143,6 +144,12 @@ class BatchedPipeline:
                     logger.info(f"Found {total_matches} matches so far...")
 
         logger.info(f"Pipeline complete. Found {total_matches} parallel matches")
+        if self._n_queries:
+            # a query whose last retrieved candidate still clears the floor may have
+            # had more partners than the search depth holds (heavily quoted passages)
+            logger.info(f"Search depth saturated for {self._n_saturated:,} of {self._n_queries:,} query "
+                        f"segments ({100 * self._n_saturated / self._n_queries:.2f}%): "
+                        f"their candidate lists were full at the similarity floor")
         logger.info(f"Results written to {self.config.output_path}")
 
         return total_matches
@@ -188,6 +195,7 @@ class BatchedPipeline:
 
         # Search
         similarities, indices = index.search(query_embeddings, search_k)
+        self._count_saturated(similarities, search_k, index.ntotal)
 
         # Precompute per-column numpy arrays once: per-candidate pandas .iloc
         # row construction dominated the loop at corpus scale.
@@ -432,6 +440,15 @@ class BatchedPipeline:
             floor = min(floor, m.verse_prose_threshold)
         return floor
 
+    def _count_saturated(self, similarities, search_k, ntotal) -> None:
+        """Count queries whose k-th (last) candidate is still >= the retrieval
+        floor: their true neighbour list is longer than the search depth."""
+        n = len(similarities)
+        self._n_queries = getattr(self, "_n_queries", 0) + n
+        if search_k < ntotal and n:
+            sat = int((similarities[:, -1] >= self._retrieval_floor()).sum())
+            self._n_saturated = getattr(self, "_n_saturated", 0) + sat
+
     @staticmethod
     def _normalize_text(text) -> str:
         """Strip punctuation/whitespace, keeping letters, marks and digits.
@@ -599,6 +616,7 @@ class BatchedPipeline:
 
             # Search the shared batch index (no per-file temp index rebuilds)
             similarities, indices = index.search(query_embeddings, search_k)
+            self._count_saturated(similarities, search_k, index.ntotal)
 
             # Process results
             for query_local_idx in range(len(query_embeddings)):
