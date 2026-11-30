@@ -106,7 +106,12 @@ enriching scale; the `post` chain does not, because ranking and zone finding
 hold the whole pairs file in memory. Leave `post.enabled: false`, or shard by
 text pair with `scripts/corpus_zone_driver.py`. For the surface stage, set
 `surface.matches_csv` to an existing corpus-wide sequence-matching output
-instead of matching all pairs inside the run.
+instead of matching all pairs inside the run. To match the pair-study rules,
+give the driver `--coverage 0.5` (partition and merge; the default 0 drops a
+pair on any overlap with a surface match, which removed most of the D3319 /
+D3454 opening on the platform) and `--offsets`/`--corpus` to `refine`, which
+then runs `row_recut.py` and reports the re-cut char spans as each row's
+`start_*`/`end_*`.
 
 **Text-pair study** (two texts, or a handful). Turn `post` on. This is where
 precision comes from: on scholar-reviewed pairs the aligned rows are far more

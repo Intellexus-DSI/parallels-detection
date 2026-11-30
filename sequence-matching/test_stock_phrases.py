@@ -3,10 +3,13 @@
 import pytest
 
 from stock_phrases import (
+    MANTRA_MIN_SHARE,
     classify_match_row,
     classify_stock_phrase,
     is_verse,
+    mantra_share,
     normalize_for_stock_check,
+    shared_title,
 )
 
 
@@ -236,3 +239,61 @@ def test_concluding_takes_priority_over_chapter_ending():
     is_stock, phrase_type = classify_stock_phrase(text)
     assert is_stock is True
     assert phrase_type == "concluding"
+
+
+# --- 2026-11-30, Orna on D3319/D3454 (two translations of one sādhana) -----
+
+D3319_OPENING = (
+    "]@##/_/rgya gar skad du/_badzra aM ga many+dzu g+ho Sha sA d+ha naM/_bod skad du/_"
+    "yan lag med pa'i rdo rje 'jam pa'i dbyangs kyi sgrub thabs/_'phags pa 'jam dpal dbyangs "
+    "la phyag 'tshal lo/_/sngon du bstan pa bzhin du sdig pa bshags pa la sogs pa byas nas stong"
+)
+D3454_OPENING = (
+    "]@##/_/rgya gar skad du/_badzra a \n[\\[110b.3\\]]naM ga many+dzu shrI sA d+ha naM/_bod skad du/_"
+    "'jam dpal yan lag med pa'i rdo rje'i sgrub thabs/_dpal ldan 'jam pa'i dbyangs la phyag "
+    "'tshal lo/_/sngon ma bzhin du sdig pa bshags pa la sogs pa byas nas"
+)
+
+
+def test_shared_title_opening_is_not_stock():
+    assert classify_stock_phrase(D3319_OPENING) == (True, "opening")  # each side alone
+    assert shared_title(D3319_OPENING, D3454_OPENING)
+    assert classify_match_row(D3319_OPENING, D3454_OPENING) == (False, None)
+
+
+def test_different_titles_keep_opening_stock():
+    a = ("]@##/_/rgya gar skad du/_badzra tA ra sA d+ha naM/_bod skad du/_rdo rje sgrol ma'i "
+         "sgrub thabs/_'phags ma sgrol ma la phyag 'tshal lo/_/")
+    b = ("]@##/_/rgya gar skad du/_badzra swa ra swa tI sA d+ha naM/_bod skad du/_rdo rje dbyangs "
+         "can ma'i sgrub thabs/_rdo rje dbyangs can ma la phyag 'tshal lo/_/")
+    sib_a = "bod skad du/_gshin rje gshed nag po'i sgrub pa'i thabs/_phyag 'tshal lo/_/"
+    sib_b = "bod skad du/_gshin rje gshed dmar po'i sgrub thabs/_phyag 'tshal lo/_/"
+    assert not shared_title(a, b)
+    assert classify_match_row(a, b) == (True, "opening")
+    assert not shared_title(sib_a, sib_b)  # sibling sādhanas: Jaccard 0.5 < 0.6
+
+
+D3319_MANTRA_MATCH = (
+    "rig pas rjes su chags par bya'o/_/oM hrIHa mu kiM A kaR+Sha ya many+dzu g+ho Sha hrIHdzaHzhes "
+    "bya ba'i rang gi sngags ming dang bcas pa rtse gcig pa'i yid kyis bzlas par bya'o/_/de ltar gong "
+    "du gsungs pa'i rim pas dkar po'i phyogs kyi [(]chos [,]tshes [)]gcig nas brtsams te/_ji srid "
+    "tshes bcu bzhi'i bar du khri phrag gcig tsam bzlas par bya'o/_/yang bco lnga la mchod pa rgya "
+    "chen po byas nas mtshan thog thag bzlas pa bya'o"
+)
+
+
+def test_short_embedded_mantra_does_not_type_the_match():
+    assert 0.0 < mantra_share(D3319_MANTRA_MATCH) < MANTRA_MIN_SHARE
+    assert classify_stock_phrase(D3319_MANTRA_MATCH) == (False, None)
+
+
+@pytest.mark.parametrize("text", MANTRA_EXAMPLES)
+def test_mantra_examples_are_mostly_mantra(text):
+    assert mantra_share(text) >= MANTRA_MIN_SHARE
+
+
+def test_translator_colophon_is_not_typed_mantra():
+    text = ("rdzogs so//_//rgya gar gyi mkhan po paN+Di ta dzA ran da na dang /_zhu chen gyi lo tsA ba "
+            "dge slong rin chen bzang pos bsgyur cing zhus te gtan la phab pa//_//")
+    is_stock, phrase_type = classify_stock_phrase(text)
+    assert phrase_type != "mantra"

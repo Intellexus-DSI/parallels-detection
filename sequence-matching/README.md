@@ -115,9 +115,11 @@ The output CSV contains one row per match with the following columns:
 | `end_b`   | Character offset where the match ends in document B.     |
 | `len_a`   | Length of the matched segment in document A (`end_a - start_a`). |
 | `len_b`   | Length of the matched segment in document B (`end_b - start_b`). |
-| `stock_phrase` | `True` when the match is a known stock phrase (mantras excluded). |
-| `mantra`  | `True` when the match is a mantra (mutually exclusive with `stock_phrase`). |
-| `stock_phrase_type` | Category of the detected stock phrase (empty for mantras and non-stock matches). |
+| `stock_phrase` | `True` when the match is a known stock phrase (mantras excluded). A match whose two sides carry the same Tibetan title (`bod skad du ...`) is never stock: it shows the texts are one work. |
+| `mantra`  | `True` when a mantra makes up at least half of a side (`MANTRA_MIN_SHARE`); a short mantra inside a longer passage leaves the match ordinary. Mutually exclusive with `stock_phrase`. |
+| `stock_phrase_type` | `opening`, `concluding`, `chapter_ending`, `discovered`, `colophon` (translator colophons whose Sanskrit names look like mantra runs), or empty for mantras and non-stock matches. |
+
+`scripts/reclassify_stock_phrases.py IN.csv -o OUT.csv` applies the shared-title and mantra-share rules (2026-11-30) to an existing output without re-running the matcher.
 
 Results are sorted by file pair, then by `start_a` (document order) within each pair; the `score` column is kept for re-sorting.
 

@@ -12,7 +12,10 @@ shards) and each shard runs the single-pair scripts unchanged.
              ranks are noise and they rarely form zones)
   cpu        per shard, --workers at a time, one thread each:
              fast_pair_rank.py -> anchored_zones.py -> zone_align.py
-  refine     per shard, --gpu-jobs at a time on the GPU: row_refine.py
+  refine     per shard, --gpu-jobs at a time on the GPU: row_refine.py, then
+             row_recut.py (boundary re-cut between consecutive rows; --no-recut
+             to skip; with --offsets and --corpus the re-cut char spans are kept
+             and merge reports them as the row's start/end)
   merge      corpus outputs WITHOUT text (ids, scores, segment char offsets
              when --offsets is given):
                ranked_scores.csv  every ranked pair with its rank features
@@ -47,7 +50,7 @@ KEEP = ["segment_a_id", "segment_b_id", "similarity", "admitted_by", "file_id_a"
         "file_id_b", "parallel_a", "parallel_b", "chain_id"]
 TEXT = {"text_tibetan_a", "text_tibetan_b", "parallel_a", "parallel_b", "core_a", "core_b",
         "core_tibetan_a", "core_tibetan_b", "trimmed_a", "trimmed_b", "region_a_ewts",
-        "region_b_ewts", "completion_a", "completion_b"}
+        "region_b_ewts", "completion_a", "completion_b", "recut_a", "recut_b"}
 
 
 def shard_of(fa, fb, n):
@@ -258,9 +261,23 @@ def refine(args):
         out = d / "refined.csv"
         if out.exists():
             return d.name, "ok"
-        cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
-               args.embeddings, "-o", out, "--idf-pkl", args.corpus_stats] + args.refine_args
-        return d.name, "ok" if run(cmd, d / "steps.log", env) == 0 else "failed"
+        raw = d / "refined_raw.csv" if args.recut else out
+        if not raw.exists():
+            cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
+                   args.embeddings, "-o", raw, "--idf-pkl", args.corpus_stats] + args.refine_args
+            if run(cmd, d / "steps.log", env) != 0:
+                return d.name, "failed"
+        if args.recut:
+            if not has_rows(raw):           # nothing to re-cut
+                raw.replace(out)
+                return d.name, "ok"
+            cmd = [args.python, HERE / "row_recut.py", raw, "-o", out, "--model", args.model]
+            if args.offsets and args.corpus:
+                cmd += ["--offsets", args.offsets, "--corpus", args.corpus]
+            if run(cmd + args.recut_args, d / "steps.log", env) != 0:
+                return d.name, "failed"
+            raw.unlink()
+        return d.name, "ok"
 
     todo = shards(args.workdir, need="aligned.csv")
     t0, failed = time.time(), []
@@ -438,10 +455,18 @@ def merge(args):
         for s in "ab":
             c = json.loads(r[f"completion_{s}"]) if r.get(f"completion_{s}") else {}
             rec[f"completion_chars_{s}"] = f'{len(c.get("pre", ""))}/{len(c.get("suf", ""))}' if c else ""
-            if off is not None:
+            if r.get(f"recut_start_{s}", "") != "" and r.get(f"recut_end_{s}", "") != "":
+                # row_recut moved the boundary: the re-cut text is what the row marks
+                rec[f"start_{s}"], rec[f"end_{s}"] = int(r[f"recut_start_{s}"]), int(r[f"recut_end_{s}"])
+            elif off is not None:
+                # a merged row (zone_align extend/fill) covers span_* consecutive segments
                 fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
-                o = off.get((fid, pos))
-                rec[f"start_{s}"], rec[f"end_{s}"] = (o if o else ("", ""))
+                try:
+                    n = max(1, int(r.get(f"span_{s}") or 1))
+                except ValueError:
+                    n = 1
+                o, e = off.get((fid, pos)), off.get((fid, pos + n - 1))
+                rec[f"start_{s}"], rec[f"end_{s}"] = (o[0], e[1]) if o and e else ("", "")
         # zone_align re-scores every segment pair inside a zone, so a row can
         # land on a pair the partition excluded: drop those here too
         if excl is not None and rec.get("start_a", "") != "" and rec.get("start_b", "") != "" \
@@ -497,6 +522,15 @@ def main():
                        help="extra zone_align.py options, one quoted string")
         p.add_argument("--refine-args", default="",
                        help="extra row_refine.py options, one quoted string")
+        p.add_argument("--no-recut", dest="recut", action="store_false",
+                       help="refine: skip row_recut.py after row_refine.py")
+        p.add_argument("--recut-args", default="",
+                       help="extra row_recut.py options (--window, --margin, --device), one quoted string")
+        p.add_argument("--model", default="Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2",
+                       help="refine: encoder for row_recut.py")
+        p.add_argument("--offsets", default=None,
+                       help="refine: segment_char_offsets.csv, with --corpus gives re-cut char spans")
+        p.add_argument("--corpus", default=None, help="refine: EWTS corpus dir for --offsets")
         p.add_argument("--min-pair-rows", type=int, default=20,
                        help="text pairs with fewer matches are not ranked or zoned")
     p = sub.add_parser("merge")
@@ -511,6 +545,7 @@ def main():
     if args.cmd in ("cpu", "refine"):
         args.align_args = args.align_args.split()
         args.refine_args = args.refine_args.split()
+        args.recut_args = args.recut_args.split()
     {"partition": partition, "fit": fit, "cpu": cpu, "refine": refine, "enrich": enrich,
      "merge": merge}[args.cmd](args)
     return 0

@@ -43,7 +43,7 @@ symmetric cap → surface dedup → stock blacklist → rank (`fast_pair_rank.py
 | `zone_align.py` | In-order alignment inside zones (local runs, admitted down to tau 0.65; one nearby partner per segment), then merged rows where the two texts' segment boundaries are out of phase: a row extends into an adjacent unaligned segment, or an unaligned segment between two aligned rows joins both their partners, when two segments read as one text score higher (`span_a`/`span_b`, `align_kind`); precision gates label rows (`gate` = verbatim / lemma / vocab) for the near-quote channel instead of dropping them → `aligned.csv`, the reading unit |
 | `row_refine.py` | Line-level cores (non-contiguous), cross-row links and sentence completion for aligned rows → `aligned_refined.csv` |
 | `row_recut.py` | Moves the cut between consecutive aligned rows to the clause where both texts break (out-of-phase segment boundaries), so both sides mark the same text; adds `recut_a/b`, `recut_shift_*`, `recut_start/end_*` (post `recut:` block) |
-| `corpus_zone_driver.py` | Corpus-scale rank → zones → alignment → row refinement, sharded by text pair; text-free merged outputs with char offsets |
+| `corpus_zone_driver.py` | Corpus-scale rank → zones → alignment → row refinement → row re-cut, sharded by text pair; text-free merged outputs with char offsets (re-cut spans when `refine --offsets --corpus`; merged rows span all their segments) |
 | `shard_core_trim.py` | Runs core_trim2 over a corpus pairs CSV in parallel row shards (bounded memory), merged in input order |
 
 ## Deliverables

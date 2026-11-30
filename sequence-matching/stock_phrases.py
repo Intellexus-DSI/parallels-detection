@@ -96,7 +96,51 @@ _RGYUD_RDZOGS = re.compile(r"(?:[\w+\-'.\s]+?\s+)?rgyud\s+rdzogs\s+so", re.I)
 _CES_BYA_RDZOGS = re.compile(r"ces\s+bya\s+ba\s+rdzogs\s+so", re.I)
 _LEU_RDZOGS = re.compile(r"le'u.*rdzogs\s+so", re.I | re.DOTALL)
 
-STOCK_PHRASE_TYPES = ("opening", "chapter_ending", "concluding", "discovered", "mantra")
+STOCK_PHRASE_TYPES = ("opening", "chapter_ending", "concluding", "discovered", "colophon", "mantra")
+
+# Translator colophon cues ("rgya gar gyi mkhan po X dang / lo tsā ba Y gyis
+# bsgyur cing zhus te gtan la phab pa").
+_TRANSLATOR_COLOPHON = re.compile(
+    r"lo\s*ts\+?t?sh?a\s+ba|lo\s+tsA\s+ba|zhu\s+chen|bsgyur\s+(?:cing|ba|te|nas)|gtan\s+la\s+phab",
+    re.I,
+)
+
+# --- Shared titles are not boilerplate (2026-11-30) ------------------------
+# An "opening" match spans the title block ("rgya gar skad du X / bod skad du
+# Y / ... phyag 'tshal lo"). Between different works the sequence matcher
+# bridges the differing titles and only the formula is shared: stock. When
+# the Tibetan titles themselves agree (D3319/D3454, two translations of one
+# sādhana), the match is evidence that the texts are the same work and must
+# stay visible. Agreement: content syllables of the two titles (genre words
+# and particles removed, 'i/'o stripped) share >= 2 syllables and Jaccard
+# >= 0.6 (calibrated on 25k titled Derge opening matches: 0.5 admitted
+# sibling sādhanas such as gshin rje gshed nag po / dmar po).
+_TIB_TITLE = re.compile(r"bod\s+skad\s+du[\s_/]*([^/]+)/", re.I)
+_TITLE_MARKER = re.compile(r"\[\\\[.*?\\\]\]|@##|@#|\{[^}]*\}|\[\(.*?\)\]|\[[,#]\]")
+_TITLE_STOP = frozenset(
+    "pa ba ma po bo mo bya zhes ces kyi gyi gi yi 'i la tu su du na dang par bar "
+    "sgrub thabs 'phags dpal chen theg mdo rdo rje gzungs rgyud".split()
+)
+TITLE_MIN_SHARED = 2
+TITLE_MIN_JACCARD = 0.6
+
+
+def _title_syllables(text: str):
+    m = _TIB_TITLE.search(_TITLE_MARKER.sub(" ", text))
+    if not m:
+        return None
+    syls = {re.sub(r"'[io]$", "", s) for s in m.group(1).replace("_", " ").split()}
+    return syls - _TITLE_STOP
+
+
+def shared_title(text_a: str, text_b: str) -> bool:
+    """True when both sides carry a Tibetan title ("bod skad du ... /") and
+    the two titles agree (see the calibration note above)."""
+    ta, tb = _title_syllables(text_a), _title_syllables(text_b)
+    if not ta or not tb:
+        return False
+    inter = len(ta & tb)
+    return inter >= TITLE_MIN_SHARED and inter / len(ta | tb) >= TITLE_MIN_JACCARD
 
 # --- Mantra detection (structural, calibrated on DW's 37 "m" clusters) ------
 # Mantras are detected by structure, not by phrase list: Sanskrit anchor
@@ -119,19 +163,29 @@ _MANTRA_ALPHA_RUNS = ("ka kha ga", "tsa tsha dza", "ta tha da", "pa pha ba", "ya
 _MANTRA_WINDOW = 10
 
 
-def _is_mantra(text: str) -> bool:
-    """True if the text is, or contains, a mantra/dharani passage."""
+# A match is TYPED mantra only when the mantra makes up at least this share of
+# its syllables (2026-11-30, Orna on D3319/D3454: a 580-char instruction
+# passage was flagged mantra for a ~50-char mantra inside it, so the whole
+# match was hidden). Matches with a shorter embedded mantra stay ordinary
+# matches; mantra_share() still reports the embedded share.
+MANTRA_MIN_SHARE = 0.5
+
+
+def mantra_share(text: str) -> float:
+    """Share of the text's syllables that belong to a mantra/dharani run
+    (0.0 = no mantra). Same structural criteria as the 2026-07-30 calibration:
+    a text that is mantra-like as a whole (reduplication + CV cover) counts
+    1.0; otherwise the syllables of qualifying windows and alphabet
+    recitations (extended through adjacent mantra-like syllables) count."""
     stripped = _PREFIX_MARKER.sub(" ", text)
     tokens = [t.strip("*") for t in _PREFIX_SEP.split(stripped) if t.strip("*")]
     n = len(tokens)
     if n < 4:
-        return False
+        return 0.0
     low = [t.lower() for t in tokens]
     joined = " ".join(low)
     if "skad du" in joined:  # Sanskrit title formula, not a mantra
-        return False
-    if any(run in joined for run in _MANTRA_ALPHA_RUNS):
-        return True
+        return 0.0
     cls = []
     for tok, l in zip(tokens, low):
         if _MANTRA_STRONG.search(tok) or l in _MANTRA_STRONG_LEX:
@@ -145,19 +199,33 @@ def _is_mantra(text: str) -> bool:
         redup += sum(1 for i in range(n - 2 * g + 1) if low[i:i + g] == low[i + g:i + 2 * g])
     cover_all = sum(1 for c in cls if c >= 1) / n
     if redup / n >= 0.25 and cover_all >= 0.5:
-        return True
+        return 1.0
     if redup / n >= 0.10 and cover_all >= 0.85:
-        return True
+        return 1.0
+    mask = [False] * n
+    for run in _MANTRA_ALPHA_RUNS:
+        r = run.split()
+        for i in range(n - len(r) + 1):
+            if low[i:i + len(r)] == r:
+                lo, hi = i, i + len(r)
+                while lo > 0 and cls[lo - 1] >= 1:
+                    lo -= 1
+                while hi < n and cls[hi] >= 1:
+                    hi += 1
+                mask[lo:hi] = [True] * (hi - lo)
     w = min(_MANTRA_WINDOW, n)
     for i in range(n - w + 1):
         win = cls[i:i + w]
         strong = sum(1 for c in win if c == 2)
         cover = sum(1 for c in win if c >= 1) / w
-        if strong >= 2 and cover >= 0.8:
-            return True
-        if strong >= 1 and cover >= 0.9 and w >= 8:
-            return True
-    return False
+        if (strong >= 2 and cover >= 0.8) or (strong >= 1 and cover >= 0.9 and w >= 8):
+            mask[i:i + w] = [True] * w
+    return sum(mask) / n
+
+
+def _is_mantra(text: str) -> bool:
+    """True if the text is, or contains, a mantra/dharani passage."""
+    return mantra_share(text) > 0.0
 
 
 def normalize_for_stock_check(text: str) -> str:
@@ -208,7 +276,7 @@ def _is_concluding(text: str) -> bool:
 def classify_stock_phrase(text: str) -> tuple[bool, str | None]:
     """
     Return (is_stock_phrase, type) where type is one of opening,
-    chapter_ending, concluding, or None.
+    concluding, chapter_ending, discovered, colophon, mantra, or None.
     """
     normalized = normalize_for_stock_check(text)
     if not normalized:
@@ -223,8 +291,16 @@ def classify_stock_phrase(text: str) -> tuple[bool, str | None]:
     if _DISCOVERED_PREFIXES:
         if _contains_discovered_phrase(_normalise_for_prefix(text)):
             return True, "discovered"
-    if _is_mantra(text):
-        return True, "mantra"
+    share = mantra_share(text)
+    if share > 0.0:
+        # Sanskrit personal names (mkhan po, lo tsā ba) make translator
+        # colophons look like mantra runs: type them as what they are. Only
+        # texts that already looked mantra-like are re-typed, so no new
+        # matches are hidden.
+        if _TRANSLATOR_COLOPHON.search(text):
+            return True, "colophon"
+        if share >= MANTRA_MIN_SHARE:
+            return True, "mantra"
     return False, None
 
 
@@ -258,8 +334,11 @@ def classify_match_row(text_a: str, text_b: str) -> tuple[bool, str | None]:
 
     Verse sides are exempt (policy 2026-08-11): a stock formula inside a
     metrical line is composed text, not boilerplate — stock-phrase removal
-    applies to prose only.
+    applies to prose only. A match whose two sides carry the same Tibetan
+    title is never stock (shared_title): it shows the texts are one work.
     """
+    if shared_title(text_a, text_b):
+        return False, None
     for text in (text_a, text_b):
         if is_verse(text):
             continue
