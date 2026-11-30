@@ -44,6 +44,7 @@ symmetric cap → surface dedup → stock blacklist → rank (`fast_pair_rank.py
 | `row_refine.py` | Line-level cores (non-contiguous), cross-row links and sentence completion for aligned rows → `aligned_refined.csv` |
 | `row_recut.py` | Moves the cut between consecutive aligned rows to the clause where both texts break (out-of-phase segment boundaries), so both sides mark the same text; adds `recut_a/b`, `recut_shift_*`, `recut_start/end_*` (post `recut:` block) |
 | `corpus_zone_driver.py` | Corpus-scale rank → zones → alignment → row refinement → row re-cut, sharded by text pair; text-free merged outputs with char offsets (re-cut spans when `refine --offsets --corpus`; merged rows span all their segments) |
+| `merge_matches.py` | Joins the platform's match fragments (semantic rows + surface matches of one text pair that continue each other in order in both texts, gap ≤ `--max-gap` 120 chars; hidden stock/mantra matches bridge) into whole parallels → `merged.csv` (one row per parallel, spans and lengths) + `--members` (piece → `merged_id`); corpus-scale by text-pair shards |
 | `shard_core_trim.py` | Runs core_trim2 over a corpus pairs CSV in parallel row shards (bounded memory), merged in input order |
 
 ## Deliverables

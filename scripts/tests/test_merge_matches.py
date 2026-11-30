@@ -1,0 +1,81 @@
+"""merge_matches: joining match fragments into whole parallels."""
+import csv
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from merge_matches import canon, merge_pair, summarize, union_len  # noqa: E402
+
+SCRIPT = Path(__file__).resolve().parents[1] / "merge_matches.py"
+
+
+def piece(sa, ea, sb, eb, layer="semantic", sim=0.8):
+    return {"sa": sa, "ea": ea, "sb": sb, "eb": eb, "layer": layer, "sim": sim, "row": 0}
+
+
+def test_consecutive_pieces_in_both_texts_join():
+    ps = [piece(0, 100, 0, 90), piece(102, 200, 92, 180, "surface", 40.0), piece(205, 300, 185, 270)]
+    groups = merge_pair(ps)
+    assert len(groups) == 1 and len(groups[0]) == 3
+
+
+def test_gap_larger_than_max_gap_splits():
+    groups = merge_pair([piece(0, 100, 0, 100), piece(300, 400, 120, 200)], max_gap=120)
+    assert len(groups) == 2                     # side a gap 200 > 120
+
+
+def test_out_of_order_piece_starts_new_parallel():
+    # second piece follows on side a but jumps back on side b (a cross-match)
+    groups = merge_pair([piece(0, 100, 500, 600), piece(110, 200, 100, 190)])
+    assert len(groups) == 2
+
+
+def test_interleaved_parallels_stay_apart():
+    # a repeated passage: text A 0-300 parallels text B twice (0-300 and 1000-1300)
+    ps = [piece(0, 100, 0, 100), piece(0, 100, 1000, 1100),
+          piece(105, 200, 105, 200), piece(105, 200, 1105, 1200)]
+    groups = merge_pair(ps)
+    assert sorted(len(g) for g in groups) == [2, 2]
+    assert {tuple(sorted(p["sb"] for p in g)) for g in groups} == {(0, 105), (1000, 1105)}
+
+
+def test_summary_spans_and_share():
+    g = [piece(0, 100, 0, 100), piece(150, 250, 140, 240, "hidden"), piece(260, 300, 250, 300)]
+    s = summarize(g)
+    assert (s["start_a"], s["end_a"], s["len_a"]) == (0, 300, 300)
+    assert s["n_semantic"] == 2 and s["n_hidden"] == 1
+    assert s["matched_share_a"] == round(140 / 300, 3)      # hidden pieces bridge but are not counted
+
+
+def test_union_len_and_canon():
+    assert union_len([(0, 10), (5, 20), (30, 40)]) == 30
+    assert canon("D9", "D10", 1, 2, 3, 4) == ("D10", "D9", 3, 4, 1, 2)
+
+
+def test_cli_joins_layers_and_drops_hidden_only(tmp_path):
+    sem = tmp_path / "rows.csv"
+    with open(sem, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["file_id_a", "file_id_b", "start_a", "end_a", "start_b", "end_b", "similarity"])
+        w.writerow(["D1", "D7b", 0, 100, 0, 100, 0.8])
+        w.writerow(["D7b", "D1", 205, 300, 210, 300, 0.9])      # reversed orientation
+    seq = tmp_path / "seq.csv"
+    with open(seq, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["file_a", "file_b", "score", "start_a", "end_a", "start_b", "end_b", "stock_phrase", "mantra"])
+        w.writerow(["D1.txt", "D0007b.txt", 30, 102, 200, 103, 205, "False", "False"])
+        w.writerow(["D1.txt", "D0007b.txt", 12, 5000, 5100, 5000, 5100, "True", "False"])   # hidden only
+    split = tmp_path / "split.json"
+    split.write_text(json.dumps({"split_ids": {"D7b": "D0007b.txt"}}))
+    out, mem = tmp_path / "merged.csv", tmp_path / "members.csv"
+    subprocess.run([sys.executable, SCRIPT, "--semantic", sem, "--surface", seq, "--split-mapping", split,
+                    "-o", out, "--members", mem, "--shards", "2"], check=True)
+    rows = list(csv.DictReader(open(out)))
+    assert len(rows) == 1
+    r = rows[0]
+    assert (r["file_id_a"], r["file_id_b"]) == ("D1", "D7b")
+    assert (r["start_a"], r["end_a"], r["n_pieces"], r["layers"]) == ("0", "300", "3", "semantic,surface")
+    members = list(csv.DictReader(open(mem)))
+    assert len(members) == 4 and sum(m["merged_id"] == "" for m in members) == 1
