@@ -319,15 +319,13 @@ class RegexSegmenter(SegmentationEngine):
                 )
 
                 if should_split:
-                    clean_sent = "".join(current_buffer).strip()
+                    clean_sent, s0, s1 = _trimmed("".join(current_buffer), buffer_start_idx)
                     has_tibetan = self.tibetan_pattern.search(clean_sent)
                     has_english = self.english_pattern.search(clean_sent)
 
                     # Exclude English-only segments
                     if not (has_english and not has_tibetan):
-                        final_sentences.append(
-                            (clean_sent, buffer_start_idx, cursor + part_len)
-                        )
+                        final_sentences.append((clean_sent, s0, s1))
                     
                     # Reset buffer for next segment
                     current_buffer = []
@@ -347,10 +345,19 @@ class RegexSegmenter(SegmentationEngine):
 
         # Handle remaining buffer (text without final delimiter)
         if current_buffer:
-            clean_sent = "".join(current_buffer).strip()
+            clean_sent, s0, s1 = _trimmed("".join(current_buffer), buffer_start_idx)
             has_tibetan = self.tibetan_pattern.search(clean_sent)
             has_english = self.english_pattern.search(clean_sent)
             if not (has_english and not has_tibetan):
-                final_sentences.append((clean_sent, buffer_start_idx, cursor))
+                final_sentences.append((clean_sent, s0, s1))
 
         return final_sentences
+
+
+def _trimmed(raw: str, start: int) -> tuple[str, int, int]:
+    """(raw.strip(), start, end) with the indices moved past the stripped
+    whitespace, so text[start:end] == the segment text (review 2026-11-30:
+    the start pointed at a leading space and sub-splits came out one off)."""
+    lead = len(raw) - len(raw.lstrip())
+    clean = raw.strip()
+    return clean, start + lead, start + lead + len(clean)

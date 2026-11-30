@@ -51,6 +51,27 @@ def split(src, workdir, n_shards):
     return paths, total
 
 
+
+def split_cached(src, wd, n_shards, split_fn):
+    """split_fn's shards, reused when split.json says they were cut from this
+    same source (path, size, mtime) into this many shards. Re-splitting on
+    every start made every shard newer than its output, so resume never
+    worked; a changed source re-splits and removes the old shard outputs."""
+    import json
+    st = os.stat(src)
+    sig = {"src": os.path.abspath(src), "size": st.st_size, "mtime": st.st_mtime, "shards": n_shards}
+    stamp = Path(wd) / "split.json"
+    if stamp.exists():
+        old = json.loads(stamp.read_text())
+        paths = [Path(p) for p in old.get("paths", [])]
+        if old.get("sig") == sig and paths and all(p.exists() for p in paths):
+            return paths, old["total"], True
+    for p in Path(wd).glob("shard_*"):
+        p.unlink()
+    paths, total = split_fn(src, Path(wd), n_shards)
+    stamp.write_text(json.dumps({"sig": sig, "paths": [str(p) for p in paths], "total": total}))
+    return paths, total, False
+
 def main():
     argv = sys.argv[1:]
     passthrough = []
@@ -71,7 +92,7 @@ def main():
     wd = Path(args.workdir)
     wd.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    shards, total = split(args.pairs, wd, args.shards)
+    shards, total, reused = split_cached(args.pairs, wd, args.shards, split)
     print(f"shard_core_trim: {total:,} pairs -> {len(shards)} shards "
           f"({time.time() - t0:.0f}s)", flush=True)
 
@@ -86,9 +107,11 @@ def main():
             return out, 0                                   # resume: shard already done
         with open(p.with_suffix(".log"), "w") as log:
             rc = subprocess.call([args.python, "-m", "src.core_trim2", "--input", str(p),
-                                  "--output", str(out)] + passthrough,
+                                  "--output", str(out) + ".part"] + passthrough,
                                  cwd=REPO / "detection", env=env, stdout=log,
                                  stderr=subprocess.STDOUT)
+        if rc == 0:
+            Path(str(out) + ".part").replace(out)       # a killed shard never looks done
         return out, rc
 
     done = 0

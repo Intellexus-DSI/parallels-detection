@@ -11,6 +11,7 @@ Three performance changes, nothing else:
      then runs once, identically to the original.
 Validated against the exact script by compare (Spearman on comboB/comboBT).
 """
+import os
 import argparse, bisect, csv, glob, math, os, pickle, re, sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -284,7 +285,10 @@ def main():
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--embeddings", action="append", required=True)
     ap.add_argument("--corpus-stats", required=True)
-    ap.add_argument("--stock", default=None)
+    ap.add_argument("--stock",
+                    default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                         "sequence-matching", "stock_phrase_prefixes.txt"),
+                    help="stock-phrase prefixes (default: the repo's Tibetan list, as pair_rank.py)")
     ap.add_argument("--band-split", type=float, default=0.80)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--exact-svd-below", type=int, default=3000)

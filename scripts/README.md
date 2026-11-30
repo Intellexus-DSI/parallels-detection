@@ -10,10 +10,15 @@ lives in `scripts/data/`, which is deliberately **not** tracked in the repo.
 
 `run_pipeline.py --stage post` runs the precision chain on the boosted/trimmed
 pairs, each step switchable under the config's `post:` block:
-symmetric cap → surface dedup → stock blacklist → rank (`fast_pair_rank.py`)
-→ anchored zones (with zone strength) → in-order alignment inside zones (`zone_align.py`)
-→ line-level row refinement (`row_refine.py`). The hub filter runs only inside
-`anchored_zones.py`; as a standalone step it cut D829↔D106 gold 29 → 19/46.
+symmetric cap → stock blacklist → rank (`fast_pair_rank.py`) → anchored zones
+(with zone strength) → in-order alignment inside zones (`zone_align.py`, merged
+beads, gates in route mode, cross-zone overlap dedup) → line-level row refinement
+(`row_refine.py`) → row re-cut (`row_recut.py`) → surface rule on the rows
+(`seq_exclude.py filter-segments`, `<rows>_surface.csv`) → near-quote split
+(`<rows>_near_quote.csv`). The surface stage itself (after boost) routes detection
+pairs the same way. The hub filter runs only inside `anchored_zones.py`; as a
+standalone step it cut D829↔D106 gold 29 → 19/46. Corpus runs: `shard_boost.py`,
+`enrich_sharded.py` and `corpus_zone_driver.py` (SEMANTIC_PIPELINE.md).
 
 ## Ranking and scoring
 

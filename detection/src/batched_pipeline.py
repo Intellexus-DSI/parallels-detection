@@ -1,5 +1,6 @@
 """Batched pipeline for memory-efficient parallel detection across files."""
 
+import unicodedata
 import gc
 import logging
 import re
@@ -433,8 +434,10 @@ class BatchedPipeline:
 
     @staticmethod
     def _normalize_text(text) -> str:
-        """Strip punctuation/whitespace, keeping only alphanumeric characters."""
-        return "".join(ch for ch in str(text) if ch.isalnum())
+        """Strip punctuation/whitespace, keeping letters, marks and digits.
+        Tibetan vowel signs and subjoined consonants are marks (Mn), not
+        alnum: an isalnum() filter made སྐུ and སུ identical (review 2026-11-30)."""
+        return "".join(ch for ch in str(text) if unicodedata.category(ch)[0] in "LMN")
 
     @classmethod
     def _texts_identical(cls, text_a, text_b) -> bool:
@@ -608,6 +611,16 @@ class BatchedPipeline:
                 if a_stock[qgi]:
                     continue
 
+                # the explicit per-segment budget is corpus-wide and shared with
+                # the cross-batch path (review 2026-11-30: before, this path
+                # neither read nor updated it, so results depended on batch_size)
+                seg_key = (query_file_id, query_local_idx)
+                budget = per_seg_cap
+                if max_per_seg > 0 and not per_pair:
+                    budget = per_seg_cap - self._seg_kept.get(seg_key, 0)
+                    if budget <= 0:
+                        continue
+
                 q_syl = a_syl[qgi]
                 q_verse = a_verse[qgi]
                 q_file = a_fileid[qgi]
@@ -699,5 +712,8 @@ class BatchedPipeline:
                     kept += 1
                     if per_pair:
                         kept_by_file[a_fileid[tgi]] = kept_by_file.get(a_fileid[tgi], 0) + 1
-                    elif per_seg_cap and kept >= per_seg_cap:
-                        break  # Results are sorted, so the best M matches were kept
+                    elif per_seg_cap:
+                        if max_per_seg > 0:
+                            self._seg_kept[seg_key] = self._seg_kept.get(seg_key, 0) + 1
+                        if kept >= budget:
+                            break  # Results are sorted, so the best M matches were kept

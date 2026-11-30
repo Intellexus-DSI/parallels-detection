@@ -18,6 +18,7 @@ Usage:
       [--threshold 0.85] [--device cuda]
 """
 
+import unicodedata
 import re
 import argparse
 import json
@@ -51,7 +52,9 @@ def load_corpus(data_dir: Path):
 
 
 def norm_text(t) -> str:
-    return "".join(ch for ch in str(t) if ch.isalnum())
+    """Letters, marks and digits: Tibetan vowel signs / subjoined letters are
+    marks, which isalnum() drops (see BatchedPipeline._normalize_text)."""
+    return "".join(ch for ch in str(t) if unicodedata.category(ch)[0] in "LMN")
 
 
 _VERSE_SPLIT_RE = re.compile(r"/{2,}")
@@ -447,7 +450,9 @@ def main() -> int:
 
     out = pd.concat([df, pd.DataFrame(added_all)], ignore_index=True) if added_all else df
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(args.output, index=False)
+    tmp = args.output.with_name(args.output.name + ".part")   # a killed write never looks finished
+    out.to_csv(tmp, index=False)
+    tmp.replace(args.output)
     print(f"[boost] wrote {len(out)} rows ({len(df)} original + {len(added_all)} added) to {args.output}")
     return 0
 

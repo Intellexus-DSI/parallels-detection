@@ -6,13 +6,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from merge_matches import canon, merge_pair, summarize, union_len  # noqa: E402
+from merge_matches import canon, merge_pair, split_edges, summarize, union_len  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "merge_matches.py"
 
 
 def piece(sa, ea, sb, eb, layer="semantic", sim=0.8):
-    return {"sa": sa, "ea": ea, "sb": sb, "eb": eb, "layer": layer, "sim": sim, "row": 0}
+    return {"sa": sa, "ea": ea, "sb": sb, "eb": eb, "layer": layer, "sim": sim, "row": 0, "src": 0}
 
 
 def test_consecutive_pieces_in_both_texts_join():
@@ -79,3 +79,21 @@ def test_cli_joins_layers_and_drops_hidden_only(tmp_path):
     assert (r["start_a"], r["end_a"], r["n_pieces"], r["layers"]) == ("0", "300", "3", "semantic,surface")
     members = list(csv.DictReader(open(mem)))
     assert len(members) == 4 and sum(m["merged_id"] == "" for m in members) == 1
+
+
+def test_hidden_edge_pieces_do_not_stretch_the_parallel():
+    # D3319/D3454-like: a hidden opening 7-268 followed by a 60-char visible match
+    g = [piece(7, 268, 7, 262, "hidden"), piece(378, 438, 360, 420, "surface", 10.8)]
+    groups = merge_pair(g)
+    assert len(groups) == 1
+    keep, edge = split_edges(groups[0])
+    assert [p["layer"] for p in keep] == ["surface"] and len(edge) == 1
+    s = summarize(keep)
+    assert (s["start_a"], s["end_a"], s["n_hidden"], s["matched_share_a"]) == (378, 438, 0, 1.0)
+
+
+def test_hidden_bridge_inside_stays():
+    g = [piece(0, 100, 0, 100), piece(110, 200, 110, 200, "hidden"), piece(210, 300, 210, 300)]
+    keep, edge = split_edges(merge_pair(g)[0])
+    assert len(keep) == 3 and not edge
+    assert summarize(keep)["max_surface_score"] == ""     # hidden scores are not surface scores

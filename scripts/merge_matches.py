@@ -25,12 +25,15 @@ Inputs (any combination; positions are char offsets in the corpus files):
 
 Outputs:
   -o merged.csv            one row per parallel: merged_id, file_id_a, file_id_b, start/end/len
-                           per side, n_pieces, n_semantic, n_surface, n_hidden, layers,
+                           per side (over the visible pieces), n_pieces, n_semantic,
+                           n_surface, n_hidden (bridging hidden pieces), layers,
                            matched_share_a/b (share of the span covered by visible pieces),
                            max_similarity, mean_similarity (semantic), max_surface_score
   --members members.csv    one row per input piece: merged_id, layer (semantic | surface |
-                           hidden), row (0-based data row of that input file), its spans
-                           (pieces of a hidden-only parallel get an empty merged_id)
+                           hidden), input (0-based index of its input file: the --semantic
+                           files first, then the --surface files, in command-line order),
+                           row (0-based data row of that file), its spans. Hidden pieces
+                           that do not lie between visible pieces get an empty merged_id.
 
 Corpus-scale: pieces are hash-partitioned by text pair into --shards temporary
 files, then each shard is merged in memory.
@@ -48,7 +51,7 @@ from collections import defaultdict
 
 csv.field_size_limit(10 ** 9)
 
-PIECE_FIELDS = ["layer", "row", "fa", "fb", "sa", "ea", "sb", "eb", "sim"]
+PIECE_FIELDS = ["layer", "src", "row", "fa", "fb", "sa", "ea", "sb", "eb", "sim"]
 
 
 def canon(fa, fb, sa, ea, sb, eb):
@@ -108,12 +111,30 @@ def union_len(spans):
     return total
 
 
+def split_edges(group):
+    """(pieces that belong to the parallel, hidden pieces outside it). Hidden
+    pieces only bridge: one that lies before the first or after the last
+    visible piece (on either side) is not part of the parallel."""
+    vis = [p for p in group if p["layer"] != "hidden"]
+    if not vis:
+        return [], group
+    lo_a, hi_a = min(p["sa"] for p in vis), max(p["ea"] for p in vis)
+    lo_b, hi_b = min(p["sb"] for p in vis), max(p["eb"] for p in vis)
+    keep, edge = [], []
+    for p in group:
+        inside = p["layer"] != "hidden" or (p["sa"] >= lo_a and p["ea"] <= hi_a
+                                            and p["sb"] >= lo_b and p["eb"] <= hi_b)
+        (keep if inside else edge).append(p)
+    return keep, edge
+
+
 def summarize(pieces):
+    """Spans come from the visible pieces (bridging hidden pieces lie inside them)."""
     vis = [p for p in pieces if p["layer"] != "hidden"]
-    sa, ea = min(p["sa"] for p in pieces), max(p["ea"] for p in pieces)
-    sb, eb = min(p["sb"] for p in pieces), max(p["eb"] for p in pieces)
+    sa, ea = min(p["sa"] for p in vis), max(p["ea"] for p in vis)
+    sb, eb = min(p["sb"] for p in vis), max(p["eb"] for p in vis)
     sem = [p["sim"] for p in pieces if p["layer"] == "semantic"]
-    surf = [p["sim"] for p in pieces if p["layer"] != "semantic"]
+    surf = [p["sim"] for p in pieces if p["layer"] == "surface"]
     n = {k: sum(p["layer"] == k for p in pieces) for k in ("semantic", "surface", "hidden")}
     return {
         "start_a": sa, "end_a": ea, "len_a": ea - sa,
@@ -131,7 +152,7 @@ def summarize(pieces):
 MERGED_FIELDS = ["merged_id", "file_id_a", "file_id_b", "start_a", "end_a", "len_a", "start_b", "end_b",
                  "len_b", "n_pieces", "n_semantic", "n_surface", "n_hidden", "layers", "matched_share_a",
                  "matched_share_b", "max_similarity", "mean_similarity", "max_surface_score"]
-MEMBER_FIELDS = ["merged_id", "layer", "row", "file_id_a", "file_id_b", "start_a", "end_a", "start_b", "end_b"]
+MEMBER_FIELDS = ["merged_id", "layer", "input", "row", "file_id_a", "file_id_b", "start_a", "end_a", "start_b", "end_b"]
 
 
 def _int(v):
@@ -201,8 +222,9 @@ def main():
         writers = [csv.writer(h) for h in handles]
         n_in = defaultdict(int)
         sources = [read_semantic(p) for p in args.semantic] + [read_surface(p, rename) for p in args.surface]
-        for src in sources:
+        for k_src, src in enumerate(sources):
             for p in src:
+                p["src"] = k_src
                 writers[shard_of(p["fa"], p["fb"], args.shards)].writerow([p[k] for k in PIECE_FIELDS])
                 n_in[p["layer"]] += 1
         for h in handles:
@@ -223,23 +245,24 @@ def main():
             with open(os.path.join(tmp, f"{k:04d}.csv"), newline="", encoding="utf-8") as f:
                 for rec in csv.reader(f):
                     p = dict(zip(PIECE_FIELDS, rec))
-                    for c in ("row", "sa", "ea", "sb", "eb"):
+                    for c in ("src", "row", "sa", "ea", "sb", "eb"):
                         p[c] = int(p[c])
                     p["sim"] = float(p["sim"])
                     pairs[(p["fa"], p["fb"])].append(p)
             for (fa, fb) in sorted(pairs):
                 for group in merge_pair(pairs[(fa, fb)], args.max_gap, args.back_tol):
-                    visible = any(p["layer"] != "hidden" for p in group)
+                    keep, edge = split_edges(group)
                     gid = ""
-                    if visible:
+                    if keep:
                         mid += 1
                         gid = f"M{mid:08d}"
-                        wo.writerow({"merged_id": gid, "file_id_a": fa, "file_id_b": fb, **summarize(group)})
+                        wo.writerow({"merged_id": gid, "file_id_a": fa, "file_id_b": fb, **summarize(keep)})
                         n_out += 1
-                        n_pieces_out += sum(p["layer"] != "hidden" for p in group)
+                        n_pieces_out += sum(p["layer"] != "hidden" for p in keep)
                     if wm:
-                        for p in group:
-                            wm.writerow({"merged_id": gid, "layer": p["layer"], "row": p["row"], "file_id_a": fa,
+                        for p, pid in [(p, gid) for p in keep] + [(p, "") for p in edge]:
+                            wm.writerow({"merged_id": pid, "layer": p["layer"],
+                                         "input": p["src"], "row": p["row"], "file_id_a": fa,
                                          "file_id_b": fb, "start_a": p["sa"], "end_a": p["ea"],
                                          "start_b": p["sb"], "end_b": p["eb"]})
         fo.close()

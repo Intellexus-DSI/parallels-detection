@@ -20,9 +20,13 @@ shards) and each shard runs the single-pair scripts unchanged.
              when --offsets is given):
                ranked_scores.csv  every ranked pair with its rank features
                zones.csv          zones; --offsets adds char spans per side
-               rows.csv           aligned rows; units_a/units_b keep each
-                                  line's state, cosine and link, plus its
-                                  char span inside its segment, no text
+               rows.csv           semantic aligned rows; units_a/units_b keep
+                                  each line's state, cosine and link, plus its
+                                  char span inside its segment, no text;
+                                  start_*/end_* = re-cut span when row_recut
+                                  ran with offsets, else the row's segments
+               rows_near_quote.csv  rows zone_align labelled in `gate`
+               rows_surface.csv   rows the surface rule covers (--exclude-index)
 
 Steps resume: a shard step whose output exists is skipped. Usage:
   corpus_zone_driver.py partition PAIRS.csv [MORE.csv ...] --workdir W [--shards 128] [--jobs 8]
@@ -37,6 +41,7 @@ import csv
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -219,23 +224,32 @@ def cpu(args):
             prepare(d, args.min_pair_rows)
         if not (d / "ranked.csv").exists() and not has_rows(d / "pairs.csv"):
             return d.name, "empty"
+        # each step writes to <out>.part, renamed when the step succeeds: a killed
+        # step never leaves a truncated output that the resume takes as done
         steps = [
-            (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv",
+            (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv.part",
                                 "--embeddings", args.embeddings, "--corpus-stats", args.corpus_stats,
                                 "--band-split", "0.8", "--workers", "1"]
              + (["--stock", args.stock] if args.stock else [])),
-            (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones",
+            (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones.part",
                                          "--gap", "8", "--zone-min", "3", "--anchor", "0.75",
                                          "--slack", "40", "--tier-a", "0.25", "--tier-b", "0.2"]),
             (d / "aligned.csv", [py, HERE / "zone_align.py", d / "zones" / "zones.csv",
-                                 "--embeddings", args.embeddings, "-o", d / "aligned.csv"]
+                                 "--embeddings", args.embeddings, "-o", d / "aligned.csv.part"]
              + args.align_args),
         ]
         for out, cmd in steps:
             if out.exists():
                 continue
+            if out.name == "zones.csv":
+                shutil.rmtree(d / "zones.part", ignore_errors=True)
             if run(cmd, lf, env):
                 return d.name, f"failed: {Path(cmd[1]).name} (see {lf})"
+            if out.name == "zones.csv":
+                shutil.rmtree(d / "zones", ignore_errors=True)
+                (d / "zones.part").rename(d / "zones")
+            else:
+                Path(str(out) + ".part").replace(out)
         # text-bearing intermediates no later step reads
         (d / "pairs.csv").unlink(missing_ok=True)
         (d / "zones" / "zone_pairs.csv").unlink(missing_ok=True)
@@ -264,18 +278,20 @@ def refine(args):
         raw = d / "refined_raw.csv" if args.recut else out
         if not raw.exists():
             cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
-                   args.embeddings, "-o", raw, "--idf-pkl", args.corpus_stats] + args.refine_args
+                   args.embeddings, "-o", str(raw) + ".part", "--idf-pkl", args.corpus_stats] + args.refine_args
             if run(cmd, d / "steps.log", env) != 0:
                 return d.name, "failed"
+            Path(str(raw) + ".part").replace(raw)
         if args.recut:
             if not has_rows(raw):           # nothing to re-cut
                 raw.replace(out)
                 return d.name, "ok"
-            cmd = [args.python, HERE / "row_recut.py", raw, "-o", out, "--model", args.model]
+            cmd = [args.python, HERE / "row_recut.py", raw, "-o", str(out) + ".part", "--model", args.model]
             if args.offsets and args.corpus:
                 cmd += ["--offsets", args.offsets, "--corpus", args.corpus]
             if run(cmd + args.recut_args, d / "steps.log", env) != 0:
                 return d.name, "failed"
+            Path(str(out) + ".part").replace(out)
             raw.unlink()
         return d.name, "ok"
 
@@ -400,35 +416,48 @@ def merge(args):
         excl = SeqIndex.load(args.exclude_index)
     dropped = Counter()
 
-    def concat(name, src, extra=None):
-        # shards without zones/rows write shorter headers: use the widest one
-        files = [d / src for d in sh if (d / src).exists()]
-        heads = []
+    def concat(name, src, extra=None, route=None):
+        """Concatenate the shards' src files into outdir/name. Columns: the union
+        of all shard headers (shards written by different code versions or
+        options differ), text columns left out. A shard file is skipped only when
+        it holds no data rows. extra = (new columns, fn(row) -> dict or None =
+        excluded); route = (other output names, fn(row) -> output name)."""
+        cands = src if isinstance(src, tuple) else (src,)
+        files = [next(d / c for c in cands if (d / c).exists()) for d in sh
+                 if any((d / c).exists() for c in cands)]
+        base = []
         for p in files:
             with open(p, newline="", encoding="utf-8") as f:
-                heads.append(next(csv.reader(f), []))
-        base = max(heads, key=len) if heads else []
-        cols = [c for c in base if c not in TEXT] + (extra[0] if extra else [])
-        n = 0
-        with open(outdir / name, "w", newline="", encoding="utf-8") as fo:
-            w = csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore")
+                for c in next(csv.reader(f), []):
+                    if c not in base:
+                        base.append(c)
+        cols = [c for c in base if c not in TEXT] + [c for c in (extra[0] if extra else []) if c not in base]
+        names = [name] + (list(route[0]) if route else [])
+        n = Counter()
+        fos = {k: open(outdir / (k + ".part"), "w", newline="", encoding="utf-8") for k in names}
+        ws = {k: csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore") for k, fo in fos.items()}
+        for w in ws.values():
             w.writeheader()
-            for p in files:
-                with open(p, newline="", encoding="utf-8") as f:
-                    reader = csv.DictReader(f)
-                    if extra and not set(base) <= set(reader.fieldnames or []):
-                        continue                      # header-only file of an empty shard
-                    for r in reader:
-                        rec = {c: r[c] for c in cols if c in r}
-                        if extra:
-                            more = extra[1](r)
-                            if more is None:            # excluded
-                                dropped[name] += 1
-                                continue
-                            rec.update(more)
-                        w.writerow(rec)
-                        n += 1
-        log(f"merge {name}: {n:,} rows" + (f" ({dropped[name]:,} excluded)" if dropped[name] else ""))
+        for p in files:
+            if not has_rows(p):
+                continue                              # header-only file of an empty shard
+            with open(p, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    rec = {c: r.get(c, "") for c in cols if c in r}
+                    if extra:
+                        more = extra[1](r)
+                        if more is None:                # excluded
+                            dropped[name] += 1
+                            continue
+                        rec.update(more)
+                    dest = route[1](r, rec) if route else name
+                    ws[dest].writerow(rec)
+                    n[dest] += 1
+        for k, fo in fos.items():
+            fo.close()
+            os.replace(outdir / (k + ".part"), outdir / k)
+        log(f"merge {name}: {n[name]:,} rows" + (f" ({dropped[name]:,} excluded)" if dropped[name] else "")
+            + "".join(f"; {k}: {n[k]:,}" for k in names[1:]))
 
     concat("ranked_scores.csv", "ranked.csv")
 
@@ -468,20 +497,34 @@ def merge(args):
                 o, e = off.get((fid, pos)), off.get((fid, pos + n - 1))
                 rec[f"start_{s}"], rec[f"end_{s}"] = (o[0], e[1]) if o and e else ("", "")
         # zone_align re-scores every segment pair inside a zone, so a row can
-        # land on a pair the partition excluded: drop those here too
-        if excl is not None and rec.get("start_a", "") != "" and rec.get("start_b", "") != "" \
-                and excl.covered(r["file_id_a"], r["file_id_b"], rec["start_a"], rec["end_a"],
-                                 rec["start_b"], rec["end_b"], args.coverage):
-            return None
+        # land on a pair the partition excluded: those go to rows_surface.csv.
+        # Judged on the SEGMENT spans, as the pair pipeline's surface filter does
+        # (the re-cut moves only a few syllables between neighbouring rows)
+        rec["_surface"] = False
+        if excl is not None:
+            seg = {}
+            for s in "ab":
+                fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
+                try:
+                    n = max(1, int(r.get(f"span_{s}") or 1))
+                except ValueError:
+                    n = 1
+                o, e = (off.get((fid, pos)), off.get((fid, pos + n - 1))) if off is not None else (None, None)
+                seg[s] = (o[0], e[1]) if o and e else None
+            if seg["a"] and seg["b"] and excl.covered(r["file_id_a"], r["file_id_b"], *seg["a"], *seg["b"],
+                                                      args.coverage):
+                rec["_surface"] = True
         return rec
+
+    def row_route(r, rec):
+        if rec.pop("_surface"):
+            return "rows_surface.csv"
+        return "rows_near_quote.csv" if r.get("gate") else "rows.csv"
     cols = ["completion_chars_a", "completion_chars_b"] + (
         ["start_a", "end_a", "start_b", "end_b"] if off is not None else [])
-    rows_src = "refined_enriched.csv" if any((d / "refined_enriched.csv").exists() for d in sh) \
-        else "refined.csv"
-    concat("rows.csv", rows_src, (cols, row_extra))
-    if excl is not None:
-        with open(outdir / "rows_excluded.json", "w") as f:
-            json.dump({"rows_excluded_by_sequence_matching": dropped["rows.csv"]}, f)
+    # per shard: the enriched rows when that shard was enriched, else the refined ones
+    concat("rows.csv", ("refined_enriched.csv", "refined.csv"), (cols, row_extra),
+           (("rows_near_quote.csv", "rows_surface.csv"), row_route))
 
 
 def main():
@@ -516,7 +559,9 @@ def main():
         p.add_argument("--corpus-stats", required=True)
         p.add_argument("--stock", default=None)
         p.add_argument("--python", default=sys.executable)
-        p.add_argument("--workers", type=int, default=22)
+        p.add_argument("--workers", type=int, default=22,
+                       help="cpu: shards at a time. zone_align's merged beads load the encoder "
+                            "(--merge-device auto = GPU when present): one model per worker")
         p.add_argument("--gpu-jobs", type=int, default=3)
         p.add_argument("--align-args", default="",
                        help="extra zone_align.py options, one quoted string")

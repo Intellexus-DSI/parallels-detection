@@ -121,7 +121,7 @@ The output CSV contains one row per match with the following columns:
 
 `scripts/reclassify_stock_phrases.py IN.csv -o OUT.csv` applies the shared-title and mantra-share rules (2026-11-30) to an existing output without re-running the matcher.
 
-Results are sorted by file pair, then by `start_a` (document order) within each pair; the `score` column is kept for re-sorting.
+Results are sorted by file pair, then by `start_a` (document order) within each pair; the `score` column is kept for re-sorting. Exception: with `incremental_csv` (all corpus runs) rows are appended as each text pair finishes, so pairs come in completion order (within a pair still by `start_a`); sort afterwards if order matters.
 
 ## Example Config
 

@@ -156,7 +156,7 @@ def main():
     zone_rows, pair_rows = [], []
     n_zones = 0
     for (fa, fb), prs in byfp.items():
-        filtered = hub_filter(prs)
+        filtered = hub_filter(prs, gap=args.gap)
         zones = [g for g in cluster(filtered, args.gap)
                  if len(g) >= args.zone_min and max(m["_sim"] for m in g) >= args.anchor]
         # each pair goes to exactly one zone: the one whose core box is nearest

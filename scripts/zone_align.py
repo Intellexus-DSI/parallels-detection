@@ -680,6 +680,12 @@ def main():
         if not ia or not ib:
             continue
         S = EA[ia] @ EB[ib].T
+
+        def texts(a, b, na, nb):
+            As = [ra[ia[a + t]] for t in range(na)]
+            Bs = [rb[ib[b + t]] for t in range(nb)]
+            return (As, Bs, " ".join(r["Segmented_Text_EWTS"].strip() for r in As),
+                    " ".join(r["Segmented_Text_EWTS"].strip() for r in Bs))
         singles = [(a, b, 1, 1, float(S[a, b]), "run", None)
                    for a, b in align(S, args.tau, args.gap, args.min_score)]
         YA = YB = None
@@ -708,27 +714,25 @@ def main():
                                                             args.merge_pen2)]
             else:
                 beads = extend_beads(singles, C, args.merge_pen, args.merge_pen2)
+                # an extension whose merged text trips a gate the single row
+                # passes falls back to that row (merging must never lose a row).
+                # Reverted BEFORE filling: a fill relies on its neighbours'
+                # final extent (review 2026-11-30)
+                reverted = []
+                for a, b, na, nb, cos, kind, base in beads:
+                    if kind == "ext" and gate_reason(*texts(a, b, na, nb)[2:], args):
+                        a0, b0, cos0 = base
+                        if not gate_reason(*texts(a0, b0, 1, 1)[2:], args):
+                            n_revert += 1
+                            a, b, na, nb, cos, kind, base = a0, b0, 1, 1, cos0, "run", base
+                    reverted.append((a, b, na, nb, cos, kind, base))
+                beads = reverted
             if args.fill_floor > 0 and beads:
                 beads += fill_holes(beads, C, args.fill_floor, args.merge_pen)
         if not beads:
             continue
-
-        def texts(a, b, na, nb):
-            As = [ra[ia[a + t]] for t in range(na)]
-            Bs = [rb[ib[b + t]] for t in range(nb)]
-            return (As, Bs, " ".join(r["Segmented_Text_EWTS"].strip() for r in As),
-                    " ".join(r["Segmented_Text_EWTS"].strip() for r in Bs))
-        # an extension whose merged text trips a gate the single row passes
-        # falls back to that row: merging must never lose a row
-        final = []
-        for a, b, na, nb, cos, kind, base in beads:
-            if kind == "ext" and gate_reason(*texts(a, b, na, nb)[2:], args):
-                a0, b0, cos0 = base
-                if not gate_reason(*texts(a0, b0, 1, 1)[2:], args):
-                    n_revert += 1
-                    a, b, na, nb, cos, kind = a0, b0, 1, 1, cos0, "run"
-            final.append((a, b, na, nb, cos, kind))
-        beads = sorted(final, key=lambda t: (t[0], t[1]))
+        beads = sorted(((a, b, na, nb, cos, kind) for a, b, na, nb, cos, kind, _ in beads),
+                       key=lambda t: (t[0], t[1]))
 
         def side_vec(E, Y, idx, k, n):
             return E[idx[k]] if n == 1 else Y[k]
@@ -769,6 +773,26 @@ def main():
     #    trips a gate is kept with its reason in `gate` (the post stage files it
     #    as a near-quote) instead of vanishing; exclusivity and the local
     #    one-to-one rule are still judged on the clean rows only
+    # a row from one zone and a merged row from an overlapping zone can cover the
+    # same segments under different keys ((1,1) vs (2,1)): when two rows share
+    # segments on BOTH sides keep the one covering more segments (a merged row
+    # contains the single one), then the stronger zone, then the higher cosine (review 2026-11-30: 66 such pairs in the D1184<->D1190 deliverable).
+    # Fill rows share one side with their neighbours by design and stay.
+    def segs(r, side):
+        pre, pos0 = r[f"segment_{side}_id"].rsplit("_", 1)
+        return [f"{pre}_{int(pos0) + t}" for t in range(int(r[f"span_{side}"]))]
+    order = sorted(best, key=lambda k: (-(int(best[k][4]["span_a"]) + int(best[k][4]["span_b"])),
+                                         -strength(zones[best[k][0]]), -best[k][2], k))
+    ownA, n_overlap = {}, 0
+    for k in order:
+        r = best[k][4]
+        sb = set(segs(r, "b"))
+        if any(sb & ownA.get(sa, set()) for sa in segs(r, "a")):
+            del best[k]
+            n_overlap += 1
+            continue
+        for sa in segs(r, "a"):
+            ownA.setdefault(sa, set()).update(sb)
     route = args.gate_mode == "route"
     cand = []
     for zi, pos, sim, prank, r in best.values():
@@ -829,7 +853,7 @@ def main():
           f"(tau {args.tau}; {n_gated} near-verbatim rows, {n_lemma} quoted-lemma rows, {n_vocab} "
           f"same-vocabulary rows {verb}{f' ({n_routed} in the output)' if route else ''}; "
           f"{n_subfloor} sub-floor rows dropped in non-exclusive zones; "
-          f"{n_local} nearby segment re-uses; {n_merged} merged rows "
+          f"{n_local} nearby segment re-uses; {n_overlap} cross-zone overlaps; {n_merged} merged rows "
           f"incl. {n_fill} hole fills, {n_revert} extensions reverted at the gates)"
           + (f"; {n_skip} zones skipped (no embeddings)" if n_skip else "")
           + f" -> {args.output}", file=sys.stderr)

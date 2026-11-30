@@ -297,3 +297,22 @@ def test_translator_colophon_is_not_typed_mantra():
             "dge slong rin chen bzang pos bsgyur cing zhus te gtan la phab pa//_//")
     is_stock, phrase_type = classify_stock_phrase(text)
     assert phrase_type != "mantra"
+
+
+def test_title_genitive_and_plain_forms_agree():
+    a = "bod skad du/_'jam dpal sems dpa'i sgrub thabs/_phyag 'tshal lo/_/"
+    b = "bod skad du/_'jam dpal sems dpa' sgrub thabs/_phyag 'tshal lo/_/"
+    assert shared_title(a, b)
+
+
+def test_title_without_shad_stops_at_homage():
+    # D1097-like: no shad after the title, homage on the next folio line
+    a = "bod skad du/_bzang po spyod pa'i smon lam \n sangs rgyas dang byang chub sems dpa' thams cad la phyag 'tshal lo/_/"
+    b = "bod skad du/_rdo rje gcod pa \n sangs rgyas dang byang chub sems dpa' thams cad la phyag 'tshal lo/_/"
+    assert not shared_title(a, b)
+
+
+def test_bsgyur_alone_is_not_a_colophon_cue():
+    text = ("oM A hUM zhes brjod de 'od du bsgyur nas rang gi snying gar bstim par bya'o/_/de nas "
+            "lha'i sku dang gsung dang thugs la bsam gtan gyi rim pa bzhin du bsgom par bya ste/_/")
+    assert classify_stock_phrase(text)[1] != "colophon"

@@ -27,6 +27,12 @@ from typing import List
 import yaml
 
 
+
+def _cfg(config: dict, key: str) -> dict:
+    """A config block as a dict. A block holding only comments loads as None
+    (pipeline_config.yaml's char_offsets:), so .get(key, {}) is not enough."""
+    return config.get(key) or {}
+
 def get_python_executable(root_dir: Path) -> str:
     """Get the Python executable, preferring venv if available."""
     venv_python = root_dir / ".venv" / "bin" / "python"
@@ -60,7 +66,7 @@ def run_segmentation(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 1: SEGMENTATION")
     logging.info("=" * 60)
 
-    seg_config = config.get("segmentation", {})
+    seg_config = _cfg(config, "segmentation")
     input_file = root_dir / seg_config.get("input_file", "data/input.jsonl")
     output_dir = root_dir / seg_config.get("output_dir", "segmentation/output")
 
@@ -107,7 +113,7 @@ def run_embedding(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 2: EMBEDDING")
     logging.info("=" * 60)
 
-    emb_config = config.get("embedding", {})
+    emb_config = _cfg(config, "embedding")
     input_dir = root_dir / emb_config.get("input_dir", "segmentation/output/overlapping/Full_Files")
     output_dir = root_dir / emb_config.get("output_dir", "embedding/output")
 
@@ -142,7 +148,7 @@ def run_detection(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 3: DETECTION")
     logging.info("=" * 60)
 
-    det_config = config.get("detection", {})
+    det_config = _cfg(config, "detection")
     data_dir = root_dir / det_config.get("data_dir", "embedding/output/embeddings_by_line")
     output_path = root_dir / det_config.get("output_path", "detection/output/parallels.csv")
 
@@ -243,7 +249,7 @@ def resolve_detection_input(config: dict, root_dir: Path,
     skipping a derivative older than its immediate parent so a stale file
     from an earlier run is never silently consumed.
     """
-    det_config = config.get("detection", {})
+    det_config = _cfg(config, "detection")
     base = Path(start) if start is not None else (
         root_dir / det_config.get("output_path", "detection/output/parallels.csv"))
     chunks = _find_chunk_files(base.parent, base.stem, base.suffix)
@@ -277,7 +283,7 @@ def resolve_enriched_output(config: dict, root_dir: Path) -> Path:
     missing or older than the chunks, combines them — honoring the configured
     enriching output encoding.
     """
-    enr_output = config.get("enriching", {}).get("output", {})
+    enr_output = _cfg(config, "enriching").get("output", {})
     enr_out = root_dir / enr_output.get("path", "enriching/output/parallels_enriched.csv")
     chunks = _find_chunk_files(enr_out.parent, enr_out.stem, enr_out.suffix)
     if chunks and (not enr_out.exists()
@@ -294,8 +300,8 @@ def run_boost(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 3b: BOOST (chaining + windows)")
     logging.info("=" * 60)
 
-    det_config = config.get("detection", {})
-    boost_config = config.get("boost", {})
+    det_config = _cfg(config, "detection")
+    boost_config = _cfg(config, "boost")
     data_dir = root_dir / det_config.get("data_dir", "embedding/output/embeddings_by_line")
     det_out = resolve_detection_input(config, root_dir, through=())
     out_path = _derived_path(det_out, "_boosted")
@@ -318,7 +324,7 @@ def run_boost(config: dict, root_dir: Path) -> int:
         "--min-match-syl", str(det_config.get("min_match_syl", 0)),
         "--min-match-syl-verse", str(det_config.get("min_match_syl_verse", 0)),
         "--formulaic-max-files", str(det_config.get("formulaic_max_files", 0)),
-        "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL),
+        "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL),
     ]
     if det_config.get("device"):
         cmd.extend(["--device", det_config["device"]])
@@ -335,8 +341,8 @@ def run_core_trim(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 3c: CORE TRIM (pair -> aligned core)")
     logging.info("=" * 60)
 
-    det_config = config.get("detection", {})
-    trim_config = config.get("core_trim", {})
+    det_config = _cfg(config, "detection")
+    trim_config = _cfg(config, "core_trim")
     in_path = resolve_detection_input(config, root_dir, through=("boost", "surface"))
     out_path = _derived_path(in_path, "_trimmed")
 
@@ -349,7 +355,7 @@ def run_core_trim(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "src.core_trim2",
         "--input", str(in_path),
         "--output", str(out_path),
-        "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL),
+        "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL),
         "--line-floor", str(trim_config.get("line_floor", 0.55)),
         "--batch-size", str(trim_config.get("batch_size", 256)),
     ]
@@ -374,7 +380,7 @@ def _surface_config(config: dict) -> dict:
     surface.enabled is false. The pre-2026-11 opt-in block post.surface_dedup is
     still honoured, with a warning, as method "containment"."""
     surf = dict(config.get("surface") or {})
-    legacy = config.get("post", {}).get("surface_dedup")
+    legacy = _cfg(config, "post").get("surface_dedup")
     if legacy and not config.get("surface"):
         logging.warning("post.surface_dedup is deprecated: move it to a top-level 'surface:' block")
         surf = {"enabled": legacy.get("enabled", False), "corpus_dir": legacy.get("corpus_dir"),
@@ -390,7 +396,7 @@ def _surface_config(config: dict) -> dict:
 
 def _surface_corpus_dir(config: dict, root_dir: Path):
     surf = _surface_config(config)
-    corpus_dir = surf.get("corpus_dir") or config.get("char_offsets", {}).get("corpus_dir")
+    corpus_dir = surf.get("corpus_dir") or _cfg(config, "char_offsets").get("corpus_dir")
     if not corpus_dir:
         return None
     corpus_dir = Path(corpus_dir)
@@ -399,8 +405,8 @@ def _surface_corpus_dir(config: dict, root_dir: Path):
 
 def _segments_csv(config: dict, root_dir: Path) -> Path:
     """The segmentation stage's All_Segments.csv (char_offsets.segments_csv overrides)."""
-    co_config = config.get("char_offsets", {})
-    seg_config = config.get("segmentation", {})
+    co_config = _cfg(config, "char_offsets")
+    seg_config = _cfg(config, "segmentation")
     # Same default as run_segmentation, so both stages agree when the key is omitted
     mode = "overlapping" if seg_config.get("use_overlapping", True) else "exclusive"
     if co_config.get("segments_csv"):
@@ -456,6 +462,15 @@ def _split_gated(rows_csv: Path, gated_csv: Path) -> int:
         tmp.replace(path)
     logging.info(f"near-quote split: {len(clean):,} semantic rows kept, {len(gated):,} near-quote "
                  f"rows -> {gated_csv}")
+    # seq_exclude wrote <rows>.stats.json before this split: record the final count
+    stats = Path(str(rows_csv) + ".stats.json")
+    if stats.exists():
+        import json
+        with open(stats) as f:
+            st = json.load(f)
+        st.update({"near_quote_rows": len(gated), "semantic_rows_after_near_quote_split": len(clean)})
+        with open(stats, "w") as f:
+            json.dump(st, f, indent=1)
     return 0
 
 
@@ -470,6 +485,9 @@ def _surface_filter(config: dict, root_dir: Path, in_csv: Path, out_csv: Path,
     python_exe = get_python_executable(root_dir)
     scripts = root_dir / "scripts"
     if surf["method"] == "containment":
+        if removed_csv is not None and Path(removed_csv).exists():
+            Path(removed_csv).unlink()      # surface_dedup.py writes no removed rows: never leave a stale one
+            logging.warning(f"surface method containment: routed rows are dropped, not written to {removed_csv}")
         return run_command([python_exe, str(scripts / "surface_dedup.py"), str(in_csv),
                             str(surface_csv), "-o", str(out_csv),
                             "--containment", str(surf["containment"])], cwd=root_dir)
@@ -608,8 +626,8 @@ def run_post(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 3d: POST (cap / blacklist / rank / zones / align / refine)")
     logging.info("=" * 60)
 
-    det_config = config.get("detection", {})
-    post = config.get("post", {})
+    det_config = _cfg(config, "detection")
+    post = _cfg(config, "post")
     surf = _surface_config(config)
     if surf["enabled"]:
         # the surface stage is always on: make sure its output exists for this input
@@ -700,7 +718,7 @@ def run_post(config: dict, root_dir: Path) -> int:
                          "--lemma-run", str(align.get("lemma_run", 5)),
                          "--max-vocab-overlap", str(align.get("max_vocab_overlap", 0.6)),
                          "--local-dedup-window", str(align.get("local_dedup_window", 30)),
-                         "--merge-model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL)]
+                         "--merge-model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL)]
             # merged beads: two adjacent segments read as one where the texts'
             # segment boundaries are out of phase (on unless merge_beads: false)
             if not align.get("merge_beads", True):
@@ -721,7 +739,7 @@ def run_post(config: dict, root_dir: Path) -> int:
                 # line-level cores, cross-row links, sentence completion
                 cmd = [python_exe, str(scripts / "row_refine.py"), str(outdir / "aligned.csv"),
                        "--embeddings", str(data_dir), "-o", str(outdir / "aligned_refined.csv"),
-                       "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL)]
+                       "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL)]
                 for cfg_key, flag in [("core_cos", "--core-cos"), ("fill_cos", "--fill-cos"),
                                       ("anchor_weight", "--anchor-weight"),
                                       ("link_cos", "--link-cos"), ("link_margin", "--link-margin"),
@@ -745,7 +763,7 @@ def run_post(config: dict, root_dir: Path) -> int:
                 # both texts break (segment cuts of two translations are out of
                 # phase); rows keep their segments, recut_* columns carry the text
                 cmd = [python_exe, str(scripts / "row_recut.py"), str(rows_path), "-o", str(rows_path),
-                       "--model", config.get("embedding", {}).get("model", DEFAULT_EMBED_MODEL)]
+                       "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL)]
                 for cfg_key, flag in [("window", "--window"), ("margin", "--margin"),
                                       ("min_syl", "--min-syl")]:
                     if recut.get(cfg_key) is not None:
@@ -778,11 +796,12 @@ def run_post(config: dict, root_dir: Path) -> int:
                                      removed_csv=rows_path.with_name(rows_path.stem + "_surface.csv"))
                 if rc:
                     return rc
-                # rows the alignment gates labelled (near-quotes the surface channel
-                # did not cover) -> <rows>_near_quote.csv
-                rc = _split_gated(rows_path, rows_path.with_name(rows_path.stem + "_near_quote.csv"))
-                if rc:
-                    return rc
+            # rows the alignment gates labelled (near-quotes the surface channel
+            # did not cover) -> <rows>_near_quote.csv; also with the surface
+            # stage off, so the semantic file never holds gated rows
+            rc = _split_gated(rows_path, rows_path.with_name(rows_path.stem + "_near_quote.csv"))
+            if rc:
+                return rc
     logging.info(f"Post chain final pairs: {path}")
     return 0
 
@@ -793,8 +812,8 @@ def run_regions(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 3d: REGIONS (passage aggregation)")
     logging.info("=" * 60)
 
-    det_config = config.get("detection", {})
-    reg_config = config.get("regions", {})
+    det_config = _cfg(config, "detection")
+    reg_config = _cfg(config, "regions")
     in_path = resolve_detection_input(config, root_dir, through=("boost", "surface"))
     out_path = _derived_path(in_path, "_regions")
 
@@ -821,7 +840,7 @@ def run_families(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 5: FAMILIES")
     logging.info("=" * 60)
 
-    fam_config = config.get("families", {})
+    fam_config = _cfg(config, "families")
     enr_out = resolve_enriched_output(config, root_dir)
     if not enr_out.exists():
         logging.error(f"Enriched output not found: {enr_out}")
@@ -836,7 +855,7 @@ def run_families(config: dict, root_dir: Path) -> int:
         "--output", str(out_path),
         "--summary", str(summary),
         "--edge-min-sim", str(fam_config.get("edge_min_sim", 0.90)),
-        "--encoding", config.get("enriching", {}).get("output", {}).get(
+        "--encoding", _cfg(config, "enriching").get("output", {}).get(
             "encoding", "utf-16-le"),
     ]
     return run_command(cmd, cwd=root_dir / "detection")
@@ -853,7 +872,7 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
     logging.info("STAGE: CHAR OFFSETS")
     logging.info("=" * 60)
 
-    co_config = config.get("char_offsets", {})
+    co_config = _cfg(config, "char_offsets")
     corpus_dir = co_config.get("corpus_dir")
     if not corpus_dir:
         logging.warning("char_offsets.corpus_dir not set — skipping char offsets stage")
@@ -875,7 +894,7 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
         "output_path", str(enr_out).replace(".csv", "_with_offsets.csv")))
     if not out_path.is_absolute():
         out_path = root_dir / out_path
-    encoding = config.get("enriching", {}).get("output", {}).get("encoding", "utf-16-le")
+    encoding = _cfg(config, "enriching").get("output", {}).get("encoding", "utf-16-le")
 
     script = root_dir / "scripts" / "add_char_offsets.py"
     exit_code = _build_offsets_lookup(config, root_dir, corpus_dir, lookup)
@@ -896,13 +915,13 @@ def run_enriching(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 4: ENRICHING")
     logging.info("=" * 60)
 
-    enr_config = config.get("enriching", {})
-    enr_in = enr_config.get("input", {}).get("path")
+    enr_config = _cfg(config, "enriching")
+    enr_in = enr__cfg(config, "input").get("path")
     input_path = resolve_detection_input(
         config, root_dir, through=("boost", "surface", "core_trim"),
         start=(root_dir / enr_in) if enr_in else None,
     )
-    output_path = root_dir / enr_config.get("output", {}).get("path", "enriching/output/parallels_enriched.csv")
+    output_path = root_dir / enr__cfg(config, "output").get("path", "enriching/output/parallels_enriched.csv")
 
     if not input_path.exists():
         logging.error(f"Input file not found: {input_path}")
@@ -918,13 +937,13 @@ def run_enriching(config: dict, root_dir: Path) -> int:
     enr_cfg = {
         "input": {
             "path": str(input_path),
-            "format": enr_config.get("input", {}).get("format", "csv"),
+            "format": enr__cfg(config, "input").get("format", "csv"),
         },
         "output": {
             "path": str(output_path),
-            "format": enr_config.get("output", {}).get("format", "csv"),
-            "max_lines_per_file": enr_config.get("output", {}).get("max_lines_per_file", 0),
-            "encoding": enr_config.get("output", {}).get("encoding", "utf-16-le"),
+            "format": enr__cfg(config, "output").get("format", "csv"),
+            "max_lines_per_file": enr__cfg(config, "output").get("max_lines_per_file", 0),
+            "encoding": enr__cfg(config, "output").get("encoding", "utf-16-le"),
         },
         "enrichers": enrichers_cfg if enrichers_cfg else [
             {"name": "wylie_levenshtein", "enabled": True, "params": {}},
@@ -960,7 +979,7 @@ def copy_final_output(config: dict, root_dir: Path) -> int:
     logging.info("COPYING FINAL OUTPUT")
     logging.info("=" * 60)
 
-    det_config = config.get("detection", {})
+    det_config = _cfg(config, "detection")
     output_path = Path(det_config.get("output_path", "detection/output/parallels.csv"))
     source_dir = root_dir / output_path.parent
     dest_dir = final_output_dir(config, root_dir)
@@ -1114,7 +1133,7 @@ Examples:
             if exit_code == 0:
                 logging.info(f"Embedding output available in: {root_dir / 'embedding/output'}")
         elif stage == "boost":
-            if not config.get("boost", {}).get("enabled", False):
+            if not _cfg(config, "boost").get("enabled", False):
                 logging.info("Boost stage disabled in config; skipping")
                 continue
             exit_code = run_boost(config, root_dir)
@@ -1124,22 +1143,22 @@ Examples:
                 continue
             exit_code = run_surface(config, root_dir)
         elif stage == "core_trim":
-            if not config.get("core_trim", {}).get("enabled", False):
+            if not _cfg(config, "core_trim").get("enabled", False):
                 logging.info("Core-trim stage disabled in config; skipping")
                 continue
             exit_code = run_core_trim(config, root_dir)
         elif stage == "post":
-            if not config.get("post", {}).get("enabled", False):
+            if not _cfg(config, "post").get("enabled", False):
                 logging.info("Post stage disabled in config; skipping")
                 continue
             exit_code = run_post(config, root_dir)
         elif stage == "regions":
-            if not config.get("regions", {}).get("enabled", False):
+            if not _cfg(config, "regions").get("enabled", False):
                 logging.info("Regions stage disabled in config; skipping")
                 continue
             exit_code = run_regions(config, root_dir)
         elif stage == "families":
-            if not config.get("families", {}).get("enabled", False):
+            if not _cfg(config, "families").get("enabled", False):
                 logging.info("Families stage disabled in config; skipping")
                 continue
             exit_code = run_families(config, root_dir)

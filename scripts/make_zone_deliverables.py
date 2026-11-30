@@ -316,10 +316,15 @@ def main():
             b_seen.setdefault(pos(r["segment_b_id"]), r)
         A = [a_seen[k] for k in sorted(a_seen)]
         B = [b_seen[k] for k in sorted(b_seen)]
+        def last(r, side):        # last segment of a row merging span_* segments
+            try:
+                return pos(r[f"segment_{side}_id"]) + max(1, int(r.get(f"span_{side}") or 1)) - 1
+            except ValueError:
+                return pos(r[f"segment_{side}_id"])
         recs.append({
             "zone_id": zid, "file_a": rs[0]["file_id_a"], "file_b": rs[0]["file_id_b"],
-            "a_start": min(a_seen), "a_end": max(a_seen),
-            "b_start": min(b_seen), "b_end": max(b_seen), "n_rows": len(rs),
+            "a_start": min(a_seen), "a_end": max(last(r, "a") for r in rs),
+            "b_start": min(b_seen), "b_end": max(last(r, "b") for r in rs), "n_rows": len(rs),
             "strength": z.get("strength", rs[0].get("zone_strength", "")),
             "tier": z.get("tier", rs[0].get("zone_tier", "")),
             "exclusivity": rs[0].get("zone_exclusivity", ""),
@@ -352,8 +357,8 @@ def main():
         # bold/roman (v2 layout): cores from the segment's own lines, no link/completion columns
         def plain_row(r, zone_no=""):
             rec = {"zone_no": zone_no, "zone_id": r["zone_id"], "row_type": "row",
-                   "file_a": r["file_id_a"], "pos_a": pos(r["segment_a_id"]),
-                   "file_b": r["file_id_b"], "pos_b": pos(r["segment_b_id"]),
+                   "file_a": r["file_id_a"], "pos_a": pos_label(r, "a"),
+                   "file_b": r["file_id_b"], "pos_b": pos_label(r, "b"),
                    "similarity": r["similarity"], "pair_rank": r.get("pair_rank", ""),
                    "zone_strength": r.get("zone_strength", ""),
                    "zone_tier": r.get("zone_tier", ""),
@@ -399,8 +404,8 @@ def main():
                         w.writerow(cross_record(g, r, cored))
                         continue
                     w.writerow({"zone_no": g["no"], "zone_id": g["zone_id"], "row_type": "row",
-                                "file_a": r["file_id_a"], "pos_a": pos(r["segment_a_id"]),
-                                "file_b": r["file_id_b"], "pos_b": pos(r["segment_b_id"]),
+                                "file_a": r["file_id_a"], "pos_a": pos_label(r, "a"),
+                                "file_b": r["file_id_b"], "pos_b": pos_label(r, "b"),
                                 "similarity": r["similarity"], "pair_rank": r.get("pair_rank", ""),
                                 "zone_strength": r.get("zone_strength", ""),
                                 "zone_tier": r.get("zone_tier", ""),

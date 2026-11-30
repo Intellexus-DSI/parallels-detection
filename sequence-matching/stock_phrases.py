@@ -99,9 +99,10 @@ _LEU_RDZOGS = re.compile(r"le'u.*rdzogs\s+so", re.I | re.DOTALL)
 STOCK_PHRASE_TYPES = ("opening", "chapter_ending", "concluding", "discovered", "colophon", "mantra")
 
 # Translator colophon cues ("rgya gar gyi mkhan po X dang / lo tsā ba Y gyis
-# bsgyur cing zhus te gtan la phab pa").
+# bsgyur cing zhus te gtan la phab pa"). Only the people are cues: "bsgyur"
+# and "gtan la phab" also occur in sādhana and doctrinal prose ("'od du bsgyur").
 _TRANSLATOR_COLOPHON = re.compile(
-    r"lo\s*ts\+?t?sh?a\s+ba|lo\s+tsA\s+ba|zhu\s+chen|bsgyur\s+(?:cing|ba|te|nas)|gtan\s+la\s+phab",
+    r"lo\s*ts\+?t?sh?a\s+ba|lo\s+tsA\s+ba|zhu\s+chen|mkhan\s+po|paN\+Di\s*ta|pa\s+N\+Di\s*ta",
     re.I,
 )
 
@@ -116,6 +117,11 @@ _TRANSLATOR_COLOPHON = re.compile(
 # >= 0.6 (calibrated on 25k titled Derge opening matches: 0.5 admitted
 # sibling sādhanas such as gshin rje gshed nag po / dmar po).
 _TIB_TITLE = re.compile(r"bod\s+skad\s+du[\s_/]*([^/]+)/", re.I)
+# a title missing its closing shad runs on into the homage: cut it at a line
+# break (folio line) or where the homage/Sanskrit title starts, and give up
+# on anything still longer than a title
+_TITLE_END = re.compile(r"\n|phyag\s+'tshal|rgya\s+gar\s+skad", re.I)
+TITLE_MAX_SYL = 25
 _TITLE_MARKER = re.compile(r"\[\\\[.*?\\\]\]|@##|@#|\{[^}]*\}|\[\(.*?\)\]|\[[,#]\]")
 _TITLE_STOP = frozenset(
     "pa ba ma po bo mo bya zhes ces kyi gyi gi yi 'i la tu su du na dang par bar "
@@ -129,8 +135,18 @@ def _title_syllables(text: str):
     m = _TIB_TITLE.search(_TITLE_MARKER.sub(" ", text))
     if not m:
         return None
-    syls = {re.sub(r"'[io]$", "", s) for s in m.group(1).replace("_", " ").split()}
-    return syls - _TITLE_STOP
+    title = _TITLE_END.split(m.group(1), maxsplit=1)[0]
+    raw = title.replace("_", " ").split()
+    if len(raw) > TITLE_MAX_SYL:
+        return None
+    return {_title_syl(s) for s in raw} - _TITLE_STOP - {""}
+
+
+def _title_syl(s: str) -> str:
+    """dpa'i / dpa' / dpa -> dpa: genitive and terminative 'i/'o and the a-chung go."""
+    if s.endswith(("'i", "'o")):
+        s = s[:-2]
+    return s.rstrip("'")
 
 
 def shared_title(text_a: str, text_b: str) -> bool:
@@ -176,7 +192,9 @@ def mantra_share(text: str) -> float:
     (0.0 = no mantra). Same structural criteria as the 2026-07-30 calibration:
     a text that is mantra-like as a whole (reduplication + CV cover) counts
     1.0; otherwise the syllables of qualifying windows and alphabet
-    recitations (extended through adjacent mantra-like syllables) count."""
+    recitations (extended through adjacent mantra-like syllables) count.
+    Alphabet runs match whole syllables (2026-11-30); the earlier substring
+    test also fired inside words ("rta tha dad", "ya ra la was")."""
     stripped = _PREFIX_MARKER.sub(" ", text)
     tokens = [t.strip("*") for t in _PREFIX_SEP.split(stripped) if t.strip("*")]
     n = len(tokens)
