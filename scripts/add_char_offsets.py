@@ -40,8 +40,8 @@ APPARATUS_RE = re.compile(r"\[[ {}(),]{1,3}\]")
 DROP = set(" \t\r\n/_@#|[]\\.{},()")
 
 
-def densify(text, keep_map=False):
-    """Return dense string (and optional dense->original index map)."""
+def _masked(text):
+    """1 for chars inside page markers, apparatus tokens and {D…} braces."""
     masked = bytearray(len(text))
     # page markers first, on the raw text: apparatus tokens keep ']' chars
     # dense enough that MARKER_RE stays linear there (it backtracks badly on
@@ -58,6 +58,12 @@ def densify(text, keep_map=False):
     for m in BRACE_RE.finditer(tmp):
         for i in range(m.start(), m.end()):
             masked[i] = 1
+    return masked
+
+
+def densify(text, keep_map=False):
+    """Return dense string (and optional dense->original index map)."""
+    masked = _masked(text)
     chars = []
     cmap = [] if keep_map else None
     for i, ch in enumerate(text):
@@ -67,6 +73,44 @@ def densify(text, keep_map=False):
         if keep_map:
             cmap.append(i)
     return "".join(chars), cmap
+
+
+# chars that are never part of an EWTS syllable: separators, shads, head
+# marks and bracket/brace characters (the dense stream drops all of them)
+SYL_SEP = set(" \t\r\n/_|@#[]{}()")
+MAX_SNAP = 24  # chars a boundary may move; longer runs are not one syllable
+
+
+def boundary_mask(text):
+    """1 where a char is not part of a syllable (separator or masked token)."""
+    bound = _masked(text)
+    for i, ch in enumerate(text):
+        if ch in SYL_SEP:
+            bound[i] = 1
+    return bound
+
+
+def snap_span(bound, start, end):
+    """Widen [start, end) to whole syllables.
+
+    Fallback anchoring (trimmed, anchored or fuzzy) and dense-stream exact
+    matches can place a segment boundary inside a syllable (`gsol b|a`). The
+    start moves back to its syllable's first char and the end forward to its
+    syllable's last; a side that finds no boundary within MAX_SNAP chars is
+    left as it was.
+    """
+    n = len(bound)
+    s = start
+    while s > 0 and s - start > -MAX_SNAP and not bound[s - 1]:
+        s -= 1
+    if s > 0 and not bound[s - 1]:
+        s = start
+    e = end
+    while e < n and e - end < MAX_SNAP and not bound[e]:
+        e += 1
+    if e < n and not bound[e]:
+        e = end
+    return s, e
 
 
 def fallback_match(dense_file, dense_seg, lo, hi):
@@ -233,6 +277,7 @@ def cmd_build(args):
             return
         text = path.read_text(encoding="utf-8")
         dense_file, cmap = densify(text, keep_map=True)
+        bound = boundary_mask(text)
         rows.sort(key=lambda r: int(r["Sentence_Order"]))
         dense_segs = [densify(r["Segmented_Text_EWTS"])[0] for r in rows]
         results = match_segments(dense_file, dense_segs)
@@ -248,7 +293,10 @@ def cmd_build(args):
             stats[method] += 1
             start = cmap[ds]
             end = cmap[de - 1] + 1 if de > ds else start
-            writer.writerow([uid, file_id, start, end])
+            s_, e_ = snap_span(bound, start, end) if end > start else (start, end)
+            if (s_, e_) != (start, end):
+                stats["snapped"] += 1
+            writer.writerow([uid, file_id, s_, e_])
 
     with open(seg_csv, newline="", encoding="utf-8") as f, open(
         out, "w", newline="", encoding="utf-8"

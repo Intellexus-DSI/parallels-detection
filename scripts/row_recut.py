@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from add_char_offsets import densify  # noqa: E402
+from add_char_offsets import boundary_mask, densify, snap_span  # noqa: E402
 
 csv.field_size_limit(10 ** 9)
 
@@ -228,10 +228,14 @@ class CharMapper:
         self.maps = {}
 
     def _cmap(self, fid):
+        """(dense->original map, syllable boundary mask) of a corpus file."""
         if fid not in self.maps:
             path = self.corpus / f"{fid}.txt"
-            self.maps[fid] = (densify(path.read_text(encoding="utf-8"), keep_map=True)[1]
-                              if path.exists() else None)
+            if path.exists():
+                text = path.read_text(encoding="utf-8")
+                self.maps[fid] = (densify(text, keep_map=True)[1], boundary_mask(text))
+            else:
+                self.maps[fid] = None
         return self.maps[fid]
 
     def span(self, row, side):
@@ -245,12 +249,13 @@ class CharMapper:
         ds, de = row["_dshift"][side]
         if ds == 0 and de == 0:
             return start, end
-        cmap = self._cmap(fid)
-        if not cmap:
+        maps = self._cmap(fid)
+        if not maps or not maps[0]:
             return None
+        cmap, bound = maps
         i = min(max(bisect.bisect_left(cmap, start) + ds, 0), len(cmap) - 1)
         j = min(max(bisect.bisect_right(cmap, end - 1) - 1 + de, 0), len(cmap) - 1)
-        return (cmap[i], cmap[j] + 1) if j >= i else None
+        return snap_span(bound, cmap[i], cmap[j] + 1) if j >= i else None
 
 
 def main():
