@@ -173,10 +173,12 @@ Scholar-facing Word and CSV deliverables are built from these files with
 - `scripts/README.md`: every post-pipeline tool, one line each.
 - `segmentation/`, `embedding/`, `enriching/` READMEs: stage options.
 - `sequence-matching/README.md`: the surface channel on its own.
+- `sanskrit/README.md`: Sanskrit pair runs (segmentation, Qwen3 encoder, the same post chain).
 - `pipeline_config_production.yaml`: why each threshold has its value.
 
 ## Tests
 
 ```bash
 python -m pytest scripts/tests embedding/tests segmentation/tests sequence-matching/test_stock_phrases.py
+PARALLELS_DATA_ROOT=/path/to/data python -m pytest sanskrit/tests   # needs the Sanskrit raw texts
 ```

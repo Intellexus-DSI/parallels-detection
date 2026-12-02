@@ -1,0 +1,34 @@
+# IAST stock phrases / debate formulae (Sanskrit śāstra register) — 2026-09-15.
+# Used by pair_rank.py (combo_para anystock penalty): normalized substring
+# containment on either side. Multi-word, distinctive boilerplate only —
+# short frames like "na ca" are deliberately excluded (they would hit
+# genuine content). Sources: Fable-labeled tuning samples + content-dup cores.
+iti tadapāstaṃ bhavati
+tadapāstaṃ bhavati
+viṣamo 'yam upanyāsaḥ
+viṣamo 'yamupanyāsaḥ
+uttaratra nirākariṣyāmaḥ
+uttaratra niṣetsyāmaḥ
+upariṣṭān nirṇeṣyate
+etaccopariṣṭānnirṇeṣyate
+iti saṃgrahaślokāḥ
+iti saṃgrahaślokau
+kathaṃ tarhi
+kiṃ punar atra pramāṇam
+tathā ca sūtram
+ityalaṃ prasaṅgena
+alam ativistareṇa
+nityaḥ śabdaḥ kṛtakatvāt
+anityaḥ śabdaḥ kṛtakatvāt
+sthāṇur vā puruṣo vā
+sthāṇurvā syāt puruṣo veti
+śeṣaṃ pūrvavat
+evaṃ tarhi
+tad etad ayuktam
+tadetadayuktam
+sarvametadayuktam
+na caitad evam
+naitad evam
+# Panini-commentary debate frames — scholar audit of the 3.4.21 stack, 2026-09-15
+iha kasmān na bhavati
+kiṃ punaḥ kāraṇaṃ na sidhyati

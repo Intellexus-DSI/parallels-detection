@@ -88,6 +88,7 @@ parallels-detection/
 ├── enriching/               # Stage 4
 ├── scripts/                 # Post-pipeline tooling (ranking, filtering, deliverables) — see scripts/README.md
 ├── sequence-matching/       # Standalone surface-parallel aligner (own README)
+├── sanskrit/                # Sanskrit pair runs on the same post chain (own README)
 ├── run_pipeline.py          # Main orchestrator
 ├── SEMANTIC_PIPELINE.md     # Semantic pipeline guide
 ├── pipeline_config.yaml     # Default configuration

@@ -6,9 +6,12 @@
 #
 # Required environment:
 #   CORPUS      directory of EWTS .txt corpus files ({file_id}.txt); offsets refer to these
-#   SEQ         sequence-matching CSV over the SAME files (run.py output; reclassified with
-#               sequence-matching/scripts/reclassify_stock_phrases.py) — the surface channel
-#   CORPUS_STATS  IDF/corpus statistics pickle for fast_pair_rank / row_refine
+#   SEQ         sequence-matching CSV over the SAME files — the surface channel. Build it with
+#               sequence-matching/run_corpus_seqmatch.sh (run.py all-vs-all + stock-phrase
+#               reclassification; ~12 h on 52 cores for the Derge corpus)
+#   CORPUS_STATS  syllable statistics pickle for fast_pair_rank / row_refine. Build it with
+#               scripts/build_corpus_stats.py from an embedding store (e.g. a previous run's
+#               ROOT/embedding/embeddings_by_line)
 # Optional:
 #   FILES       list of file ids (one per line) to run on a subset (smoke tests)
 #   SPLIT_MAP   split_mapping.json (surface file names of split texts -> ids) for merge_matches
@@ -52,7 +55,7 @@
 #   merged      merge_matches.py: output/merged_matches.csv + merged_members.csv (whole
 #               parallels from semantic rows + surface matches, for the platform)
 set -uo pipefail
-[ $# -eq 1 ] || { sed -n 2,40p "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,/^set -/p' "$0" | grep "^#"; exit 2; }
 ROOT=$(mkdir -p "$1" && readlink -f "$1")
 : "${CORPUS:?set CORPUS (EWTS .txt dir)}" "${SEQ:?set SEQ (sequence-matching CSV)}"
 : "${CORPUS_STATS:?set CORPUS_STATS (corpus statistics pickle)}"
