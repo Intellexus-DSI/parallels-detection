@@ -482,6 +482,40 @@ def textless_units(units_json, relabel):
     return json.dumps(out)
 
 
+_CONCAT = {}
+
+
+def _int(x):
+    """Integer from a CSV cell; the enriching step writes some integer columns as
+    floats ("417967.0", "2.0") because pandas reads them next to empty cells."""
+    return int(float(x))
+
+
+def _concat_one(i):
+    """One shard file of merge's concat -> a part file per output (no header).
+    Runs in a forked worker: the row functions and their lookups come from _CONCAT."""
+    c = _CONCAT
+    p, n, drop = c["files"][i], Counter(), 0
+    fos = {k: open(c["tmp"] / f"{k}.{i:05d}", "w", newline="", encoding="utf-8") for k in c["names"]}
+    ws = {k: csv.DictWriter(fo, fieldnames=c["cols"], extrasaction="ignore") for k, fo in fos.items()}
+    if has_rows(p):                             # header-only file of an empty shard: nothing
+        with open(p, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                rec = {k: r.get(k, "") for k in c["cols"] if k in r}
+                if c["extra"]:
+                    more = c["extra"](r)
+                    if more is None:            # excluded
+                        drop += 1
+                        continue
+                    rec.update(more)
+                dest = c["route"](r, rec) if c["route"] else c["name"]
+                ws[dest].writerow(rec)
+                n[dest] += 1
+    for fo in fos.values():
+        fo.close()
+    return n, drop
+
+
 def merge(args):
     outdir = Path(args.output)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -513,28 +547,31 @@ def merge(args):
         cols = [c for c in base if c not in TEXT] + [c for c in (extra[0] if extra else []) if c not in base]
         names = [name] + (list(route[0]) if route else [])
         n = Counter()
-        fos = {k: open(outdir / (k + ".part"), "w", newline="", encoding="utf-8") for k in names}
-        ws = {k: csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore") for k, fo in fos.items()}
-        for w in ws.values():
-            w.writeheader()
-        for p in files:
-            if not has_rows(p):
-                continue                              # header-only file of an empty shard
-            with open(p, newline="", encoding="utf-8") as f:
-                for r in csv.DictReader(f):
-                    rec = {c: r.get(c, "") for c in cols if c in r}
-                    if extra:
-                        more = extra[1](r)
-                        if more is None:                # excluded
-                            dropped[name] += 1
-                            continue
-                        rec.update(more)
-                    dest = route[1](r, rec) if route else name
-                    ws[dest].writerow(rec)
-                    n[dest] += 1
-        for k, fo in fos.items():
-            fo.close()
+        # shards in parallel (one csv pass runs at ~18 MB/s; the ranked files of a corpus
+        # run are ~84 GB), each to its own part per output, then concatenated in shard
+        # order: the same bytes as one pass over the shards in order
+        tmp = outdir / (name + ".parts")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        _CONCAT.clear()
+        _CONCAT.update(files=files, cols=cols, names=names, name=name, tmp=tmp,
+                       extra=extra[1] if extra else None, route=route[1] if route else None)
+        import multiprocessing as mp
+        with mp.get_context("fork").Pool(max(1, min(args.jobs, len(files) or 1))) as pool:
+            for cnt, drop in pool.imap(_concat_one, range(len(files))):
+                n.update(cnt)
+                dropped[name] += drop
+        for k in names:
+            with open(outdir / (k + ".part"), "w", newline="", encoding="utf-8") as fo:
+                csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore").writeheader()
+            with open(outdir / (k + ".part"), "ab") as fo:
+                for i in range(len(files)):
+                    part = tmp / f"{k}.{i:05d}"
+                    if part.exists():
+                        with open(part, "rb") as fi:
+                            shutil.copyfileobj(fi, fo, 1 << 24)
             os.replace(outdir / (k + ".part"), outdir / k)
+        shutil.rmtree(tmp, ignore_errors=True)
         log(f"merge {name}: {n[name]:,} rows" + (f" ({dropped[name]:,} excluded)" if dropped[name] else "")
             + "".join(f"; {k}: {n[k]:,}" for k in names[1:]))
 
@@ -565,12 +602,12 @@ def merge(args):
             rec[f"completion_chars_{s}"] = f'{len(c.get("pre", ""))}/{len(c.get("suf", ""))}' if c else ""
             if r.get(f"recut_start_{s}", "") != "" and r.get(f"recut_end_{s}", "") != "":
                 # row_recut moved the boundary: the re-cut text is what the row marks
-                rec[f"start_{s}"], rec[f"end_{s}"] = int(r[f"recut_start_{s}"]), int(r[f"recut_end_{s}"])
+                rec[f"start_{s}"], rec[f"end_{s}"] = _int(r[f"recut_start_{s}"]), _int(r[f"recut_end_{s}"])
             elif off is not None:
                 # a merged row (zone_align extend/fill) covers span_* consecutive segments
                 fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
                 try:
-                    n = max(1, int(r.get(f"span_{s}") or 1))
+                    n = max(1, _int(r.get(f"span_{s}") or 1))
                 except ValueError:
                     n = 1
                 o, e = off.get((fid, pos)), off.get((fid, pos + n - 1))
@@ -585,7 +622,7 @@ def merge(args):
             for s in "ab":
                 fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
                 try:
-                    n = max(1, int(r.get(f"span_{s}") or 1))
+                    n = max(1, _int(r.get(f"span_{s}") or 1))
                 except ValueError:
                     n = 1
                 o, e = (off.get((fid, pos)), off.get((fid, pos + n - 1))) if off is not None else (None, None)
@@ -673,6 +710,7 @@ def main():
                    help="drop aligned rows sequence matching already found (needs --offsets)")
     p.add_argument("--coverage", type=float, default=0.0,
                    help="with --exclude-index: min share of each side inside surface matches (0 = any overlap)")
+    p.add_argument("--jobs", type=int, default=16, help="shard files read in parallel")
     args = ap.parse_args()
     if args.cmd in ("cpu", "align", "refine"):
         args.align_args = args.align_args.split()
