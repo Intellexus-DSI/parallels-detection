@@ -10,7 +10,7 @@ Removes rows where:
 
 Usage:
     python scripts/filter_stock_phrases.py
-    python scripts/filter_stock_phrases.py --csv /data/goody/output/kangyur_tengyur_all_vs_all.csv
+    python scripts/filter_stock_phrases.py --csv $PARALLELS_DATA_ROOT/output/kangyur_tengyur_all_vs_all.csv
 """
 
 import argparse
@@ -21,8 +21,10 @@ import sys
 
 csv.field_size_limit(10 ** 8)
 
-DEFAULT_CSV    = "/data/goody/output/kangyur_tengyur_all_vs_all.csv"
-DEFAULT_OUT    = "/data/goody/output/kangyur_tengyur_substantive.csv"
+# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
+DEFAULT_CSV    = DATA_ROOT + "/output/kangyur_tengyur_all_vs_all.csv"
+DEFAULT_OUT    = DATA_ROOT + "/output/kangyur_tengyur_substantive.csv"
 PREFIX_LEN     = 50   # must match discover_stock_phrases.py
 TOP_CANDIDATES = 150  # how many prefix clusters to treat as stock
 

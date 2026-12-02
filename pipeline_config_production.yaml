@@ -19,6 +19,15 @@
 #                                       corpus-wide subset it does not raise
 #                                       semantic-only P (0.20-0.55 vs 0.24-0.57).
 #
+# Paths: ${PARALLELS_DATA_ROOT} = the shared data folder (eimtest server:
+# /media/eimtest/data/goody), ${RUN_DIR} = this run's output folder (on the data disk).
+# run_pipeline.py fills both in from the environment:
+#   PARALLELS_DATA_ROOT=/media/eimtest/data/goody RUN_DIR=/media/eimtest/data/goody/my_run \
+#     python run_pipeline.py --config pipeline_config_production.yaml
+# Build ${RUN_DIR}/input.jsonl first: scripts/build_input_jsonl.py <corpus dir> -o ...
+# For thousands of texts use scripts/run_corpus.sh (same values, sharded); this file is the
+# text-pair / subset recipe and the record of why each value is what it is.
+#
 # Uses model weights sha 4565cce (HF-modified 2026-07-26) of Tib-Bi-Dharma-v2.
 # Everything below runs without any LLM stage; enrichers add ranking/metric
 # columns only, nothing is filtered after detection.
@@ -27,11 +36,8 @@ final_output_dir: null            # no copy into <repo>/output (root disk): the 
                                   # file of a corpus run is hundreds of GB
 
 segmentation:
-  input_file: "/media/eimtest/data/goody/production_run/derge-both-unicode-fixed.jsonl"
-                                  # REBUILT 2026-08-04 from the corrected all_txt split (4,464 files);
-                                  # the old /data/goody/derge-both-unicode.jsonl predates the
-                                  # 2026-07-19/30 corpus fixes — do not use it.
-  output_dir: "/media/eimtest/data/goody/production_run/segmentation"
+  input_file: "${RUN_DIR}/input.jsonl"   # scripts/build_input_jsonl.py over the EWTS texts
+  output_dir: "${RUN_DIR}/segmentation"
   engine: "regex"                 # linguistic-rule splitting (shad + grammar rules)
   min_syllables: 7                # sub-7-syllable fragments merged into neighbors
   max_syllables: 25
@@ -40,8 +46,8 @@ segmentation:
   workers: 32
 
 embedding:
-  input_dir: "/media/eimtest/data/goody/production_run/segmentation/exclusive/Full_Files"
-  output_dir: "/media/eimtest/data/goody/production_run/embedding"
+  input_dir: "${RUN_DIR}/segmentation/exclusive/Full_Files"
+  output_dir: "${RUN_DIR}/embedding"
   model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
   batch_size: 64
   device: "cuda"
@@ -49,8 +55,8 @@ embedding:
   text_column: "Segmented_Text_EWTS"
 
 detection:
-  data_dir: "/media/eimtest/data/goody/production_run/embedding/embeddings_by_line"
-  output_path: "/media/eimtest/data/goody/production_run/detection/parallels.csv"
+  data_dir: "${RUN_DIR}/embedding/embeddings_by_line"
+  output_path: "${RUN_DIR}/detection/parallels.csv"
   threshold: 0.75                   # the 0.75-0.80 band is MORE semantic than >=0.80 (0.30 vs
                                     # 0.23 semantic-only); 0.80 loses 92% of semantic pairs.
                                     # 0.70 (+ chain 0.68) is the text-pair study recipe: D829
@@ -93,7 +99,7 @@ boost:
 
 surface:                          # ALWAYS ON since 2026-11-01 (set enabled: false to skip): the
   enabled: true                   # surface-level (sequence-matching) channel runs over the same
-  corpus_dir: "/data/goody/all_txt"   # texts and everything it finds is surface-level — routed out of
+  corpus_dir: "${PARALLELS_DATA_ROOT}/texts_derge_corpus_2026-10-05/corpus"   # texts and everything it finds is surface-level — routed out of
   seq_config: "sequence-matching/config.yaml"   # the semantic pairs (<pairs>_semantic.csv) and
   method: "offsets"               # out of the aligned rows (aligned_refined_surface.csv).
   coverage: 0.5                   # Measured on D1184<->D1190 (2026-11-01): 2,419 of 4,918 semantic
@@ -107,7 +113,7 @@ core_trim:
   enabled: true                     # trim each pair to its aligned core (added 2026-08-04 after
   line_floor: 0.55                  # Orna's D1184/D1190 review; core_trim2 since 2026-09-10:
   batch_size: 256                   # one joint Smith-Waterman line alignment per pair with a
-  idf_pkl: "/data/goody/improve/corpus_stats.pkl"   # shared-rare-syllable anchor bonus (omit
+  idf_pkl: "${PARALLELS_DATA_ROOT}/improve/corpus_stats.pkl"   # shared-rare-syllable anchor bonus (omit
                                     # idf_pkl to disable the bonus). Adds core_a/b, trimmed_a/b,
                                     # similarity_core, norm_lev_core, core_status columns;
                                     # drops/modifies nothing. No LLM — encoder cosines + IDF.
@@ -121,7 +127,7 @@ post:                             # precision chain + reading unit (run_pipeline
   blacklist: {enabled: false}       # no measurable effect on D829<->D106 (11 of 10.7k pairs)
   rank:
     enabled: true
-    corpus_stats: "/data/goody/improve/corpus_stats.pkl"
+    corpus_stats: "${PARALLELS_DATA_ROOT}/improve/corpus_stats.pkl"   # scripts/build_corpus_stats.py
     stock: "sequence-matching/stock_phrase_prefixes.txt"
   zones: {enabled: true}            # anchored zones + strength/tier (Tibetan cuts 0.25/0.20)
   align:                            # in-order alignment inside zones -> aligned.csv (2026-09-30)
@@ -170,10 +176,10 @@ families:
 
 enriching:
   input:
-    path: "/media/eimtest/data/goody/production_run/detection/parallels_boosted.csv"
+    path: "${RUN_DIR}/detection/parallels_boosted.csv"
     format: "csv"
   output:
-    path: "/media/eimtest/data/goody/production_run/enriching/parallels_enriched.csv"
+    path: "${RUN_DIR}/enriching/parallels_enriched.csv"
     format: "csv"
     max_lines_per_file: 0
     encoding: "utf-16-le"
@@ -207,6 +213,6 @@ enriching:
 # Final stage (always runs; use --skip char_offsets to omit): appends
 # sequence-matching-style char offsets into the EWTS corpus files.
 char_offsets:
-  corpus_dir: "/data/goody/all_txt"   # EWTS .txt files ({File_ID}.txt) the offsets refer to
+  corpus_dir: "${PARALLELS_DATA_ROOT}/texts_derge_corpus_2026-10-05/corpus"   # EWTS .txt files ({File_ID}.txt) the offsets refer to
   drop_text: false                  # true: final output without text columns (ids, scores,
                                     # offsets only — text stays recoverable from the offsets)

@@ -21,13 +21,8 @@ wrong matches at list-item level) and every unit is embedded. Then, per row:
                segment aligned in another row; completion units take part in
                the core and link decisions like any other unit.
 
-Calibrated on scholar markup of the v2 rows (Orna + Dorji, 2026-10-02:
-D1127<->D2644 15 rows, D829<->D106 49 rows; character-level, links scored
-as correct only when shown against their partner row):
-  D1127: precision 0.88 -> 0.90, recall 0.79 -> 0.92   (core_trim2 -> this)
-  D829:  precision 0.75 -> 0.89, recall 0.92 -> 0.88   (with zone_align's
-         local one-to-one rule). Same rows used to set the thresholds:
-         confirm on new review rounds before tightening further.
+Thresholds were calibrated on scholar markup of two text pairs; the numbers are
+in docs/VALIDATION.md.
 
 Adds columns: units_a / units_b (JSON list of [text, state, origin, cos,
 link_id, link_offset, link_cos]; state core|context|link, origin -1 previous-segment

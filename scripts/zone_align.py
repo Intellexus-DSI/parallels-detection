@@ -6,18 +6,13 @@ WHICH rows correspond. Inside each zone's extent, a local Smith-Waterman
 alignment runs on (cosine - tau) with 1-1 steps and a small gap cost; the
 best run is extracted, its rows and columns are blocked, and extraction
 repeats until no run scores above --min-score. Each run keeps order, but runs
-may be reordered against each other — D829 reworks D106 in re-ordered BLOCKS
-(a single global order kills the gold chapter: 37 -> 11/46 gold rows).
+may be reordered against each other: a translation can rework its source in
+re-ordered blocks.
 
 Because the zone already vouches for the passage, rows below the detection
-floor (0.70-0.75) are admitted down to --tau. Measured 2026-09-30 on the 31
-D829<->D106 zones at tau 0.65: 409 rows (vs 969 zone pairs), row-level gold
-32/46 (vs 29), rows hitting gold 21% (vs 6%), eval600-labeled precision
-0.80 sem+form / 0.56 semantic (vs 0.67 / 0.36; n=32 labeled rows). One text
-pair so far — confirm on a second before relying on the absolute numbers.
+floor (0.70-0.75) are admitted down to --tau.
 
-PRECISION RULES (2026-09-30; judged on ~1,700 rows over 6 text pairs, with two
-held-out commentary pairs; LLM-judged semantic-only precision):
+PRECISION RULES:
   1. each segment pair once, under its strongest zone (zones overlap);
   2. string gate: drop near-verbatim rows (norm. Levenshtein < --min-norm-lev);
   3. zones: keep strength >= --min-zone-strength plus each pair's
@@ -30,23 +25,16 @@ held-out commentary pairs; LLM-judged semantic-only precision):
   6. vocabulary gate: drop rows with syllable-set Jaccard >= --max-vocab-overlap;
   7. local one-to-one: a segment aligned in several rows whose partners lie
      2..--local-dedup-window segments apart keeps only its highest-cosine row
-     (overlapping zones are aligned separately). Scholar review 2026-10-02:
-     both fully wrong D829 rows were such re-uses; 3 rows dropped there,
-     33 of 4,307 on D1184.
-  Since 2026-11-02 (--gate-mode route, default) rules 2, 5 and 6 label rows
+     (overlapping zones are aligned separately).
+  With --gate-mode route (default) rules 2, 5 and 6 label rows
   (`gate` = verbatim | lemma | vocab) instead of dropping them: the surface
   stage already routes verbatim material by offsets, and what the gates still
   catch are near-quotes with variation that scholars want to see, filed by the
   post stage as a near-quote channel rather than lost. Rules 3, 4 and 7 are
   judged on the clean rows only.
-  Results: D1127<->D2644 0.84 -> 0.94; D829<->D106 0.14 -> 0.76 (gold 29/30
-  kept); D1184<->D1190 0.27 -> 0.50; held out: D106<->D4033 0.07 -> 0.13,
-  D106<->D3981 0.05 -> 0.12. Sūtra<->commentary pairs stay low: commentaries
-  quote and discuss rather than paraphrase their root text.
 
-MERGED ROWS (2026-11-02; Orna's review of the D1184<->D1190 rows: three of
-her five missed passages fell where the two texts' segment boundaries are
-out of phase, so each half scored below the floor). After the single-segment
+MERGED ROWS: where the two texts' segment boundaries are out of phase, each
+half of a passage can score below the floor. After the single-segment
 alignment above, two more passes read two adjacent segments as one text
 (embedded on the fly with the pipeline's model):
   extend  a row grows into an adjacent UNALIGNED segment (at most two a
@@ -62,6 +50,8 @@ Rows carry span_a / span_b (segments merged; segment_*_id is the first) and
 align_kind (run | ext | fill); texts are the merged texts. --merge-mode dp
 runs one DP over all bead sizes instead (re-cuts rows; experimental);
 --no-merge-beads restores single-segment rows only.
+
+Measurements behind each rule and threshold: docs/VALIDATION.md.
 """
 import argparse
 import csv

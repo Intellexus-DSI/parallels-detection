@@ -9,22 +9,15 @@ Pass 2 (decide WHAT to show there): re-admit ALL original pairs falling
 within --slack segments of a surviving zone. Register noise decides no
 zones; genuine zones keep their full paraphrase content.
 
-Tuned 2026-08-24 on the D829<->D106 gold sheet + Jingyi's 40 labeled
-regions: zone_min=3, anchor=0.75, gap=8, slack=40 gives gold-row recall
-37/46 — better than the unfiltered baseline (33/46, same clustering) —
-while shipping 31 zones instead of 4,000+ pairs, with 5/6 scholar-genuine
-regions kept and 3/33 scholar-rejected ones. zone_min=2 doubles the false
-zones for +1 gold row; anchor 0.72 adds false zones and loses a genuine
-one. Widening slack past ~48 starts admitting junk.
+Defaults (zone_min 3, anchor 0.75, gap 8, slack 40) were tuned on scholar
+gold; the measurements are in docs/VALIDATION.md.
 
 RANK (deck slide 23): zone strength = mean of the zone's best three csls10
 + 0.01 per matched pair (capped at 10); tier A >= --tier-a > B >= --tier-b
 > C. Needs a ranked input (fast_pair_rank.py adds csls10); otherwise the
-strength/tier columns stay empty. Tibetan tier cuts (0.25 / 0.20) were fitted 2026-09-30 on
-D829<->D106 (31 zones): the four gold-bearing, scholar-genuine zones score
-0.27-0.28, rejected ones <= 0.24; the Sanskrit cuts (0.45 / 0.30, skt zones.py)
-put every Tibetan zone in C. Provisional — one text pair. Rows keep document order — strength is a
-column for re-sorting, not the output order.
+strength/tier columns stay empty. Tibetan tier cuts 0.25 / 0.20 (provisional, one
+text pair; docs/VALIDATION.md); Sanskrit runs use 0.45 / 0.30. Rows keep document
+order: strength is a column for re-sorting, not the output order.
 
 Usage:
   python scripts/anchored_zones.py pairs.csv -o zones_dir/

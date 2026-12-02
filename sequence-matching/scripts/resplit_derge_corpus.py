@@ -10,7 +10,7 @@ Rules:
 - dkar chag volumes (kangyur 103, tengyur 213) are excluded from the corpus.
 - D2305 is split at the 8 Tibetan "i thi" markers into D2305-D2312.
 
-Output: /data/goody/resplit_2026-07-30/{derge-kangyur,derge-tengyur}/D####.txt
+Output: $PARALLELS_DATA_ROOT/resplit_2026-07-30/{derge-kangyur,derge-tengyur}/D####.txt
 """
 import glob
 import os
@@ -20,11 +20,14 @@ from multiprocessing import Pool
 
 import pyewts
 
+# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
+
 SOURCES = {
-    "derge-kangyur": "/data/goody/esukhia-derge-kangyur/text",
-    "derge-tengyur": "/data/goody/esukhia-derge-tengyur/text",
+    "derge-kangyur": DATA_ROOT + "/esukhia-derge-kangyur/text",
+    "derge-tengyur": DATA_ROOT + "/esukhia-derge-tengyur/text",
 }
-OUT_ROOT = "/data/goody/resplit_2026-07-30"
+OUT_ROOT = DATA_ROOT + "/resplit_2026-07-30"
 DKAR_CHAG = re.compile(r"དཀར་ཆག")
 # marker: {D123}, {D123-4}, {D123a}; closing brace optional (source typos)
 MARKER = re.compile(r"\{(D\d+)(?:-\d+|[a-z])?\}?")

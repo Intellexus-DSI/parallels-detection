@@ -31,8 +31,9 @@
 #               several shards can run at once                 (default cuda)
 #   BOOST_JOBS  boost shards at a time; cuda: 1 (each holds 11.5 GB of embeddings on
 #               the GPU), cpu: ~6 (each ~20 GB RAM)            (default 1)
-#   PY          python (default /opt/anaconda3/envs/torch_env/bin/python)
-#   HF_HOME     HF cache holding the encoder (default /media/eimtest/data/goody/hf_home)
+#   PY          python (default: python on PATH; eimtest server: /opt/anaconda3/envs/torch_env/bin/python)
+#   HF_HOME     HF cache holding the encoder (default $PARALLELS_DATA_ROOT/hf_home when that is set;
+#               eimtest server: /media/eimtest/data/goody/hf_home). The run is offline: cache it first
 #   KEEP_CHUNKS 1 = keep detection chunks after boost          (default 0: deleted, ~200 GB)
 #
 # Stages (each resumes: state/<stage>.done; a failed stage stops the run, rerun to resume):
@@ -66,8 +67,8 @@ CPU_WORKERS=${CPU_WORKERS:-20}; PART_JOBS=${PART_JOBS:-12}
 ZONE_SHARDS=${ZONE_SHARDS:-512}; BOOST_SHARDS=${BOOST_SHARDS:-16}; KEEP_CHUNKS=${KEEP_CHUNKS:-0}
 BOOST_DEVICE=${BOOST_DEVICE:-cuda}; BOOST_JOBS=${BOOST_JOBS:-1}
 ALIGN_JOBS=${ALIGN_JOBS:-16}; REFINE_JOBS=${REFINE_JOBS:-12}; RECUT_GPUS=${RECUT_GPUS:-}
-PY=${PY:-/opt/anaconda3/envs/torch_env/bin/python}
-export HF_HOME=${HF_HOME:-/media/eimtest/data/goody/hf_home}
+PY=${PY:-python}
+if [ -z "${HF_HOME:-}" ] && [ -n "${PARALLELS_DATA_ROOT:-}" ]; then export HF_HOME=$PARALLELS_DATA_ROOT/hf_home; fi
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 # numpy asks for transparent huge pages on big arrays; on a fragmented shared box every
 # such allocation stalls in kernel compaction (2026-11-30: 80 MB took 42 s, detection

@@ -2,6 +2,11 @@
 
 Segments Tibetan text into phrases/sentences for embedding.
 
+> **Production settings:** `engine: regex`, `min_syllables: 7`, `max_syllables: 25`,
+> exclusive (non-overlapping) mode, so output lands in `output/exclusive/Full_Files/`.
+> Overlapping mode below exists but no current config uses it. `run_pipeline.py` passes the
+> config's values; `python -m segmenter.cli --help` lists every flag.
+
 ## Input
 
 JSONL file with Tibetan text:

@@ -57,31 +57,19 @@ data/05_clean_data/
 # detect_and_convert/ is a submodule, don't ignore it
 
 # Sequence matching — user run dirs and local input/corpus data
-sequence-matching/user_byangchub_run/
 sequence-matching/input/*
 !sequence-matching/input/.gitkeep
 sequence-matching/corpus/*
 !sequence-matching/corpus/.gitkeep
 
-# Local experiment/run configs — commit curated configs explicitly
-sequence-matching/*.yaml
-!sequence-matching/config.yaml
-sequence-matching/run_kangyur_tengyur_all.sh
-sequence-matching/scripts/prepare_kangyur_tengyur_all.py
+# Local run folders (configs + outputs of one-off sequence-matching runs)
+sequence-matching/runs/
 
-# Gold/scholar label data — keep out of the repo
-gold_labeling_sheet.xlsx
+# Gold/scholar label data — keep out of the repo (it lives on the data disk)
 scripts/data/
-
-# Local working notes and deliverables
-textual_semantic_filtering.pptx
-jamdpal_sequence_matching_report.txt
-sequence-matching/corpus_split_analysis*
-sequence-matching/corpus_volume_map.*
 
 # Data safety net — no corpus, embeddings, labels or deliverables in the repo.
 # (Force-add with `git add -f` if a small fixture is ever really needed.)
-segmented_texts/
 *.jsonl
 *.csv
 *.tsv
@@ -115,7 +103,6 @@ segmented_texts/
 nohup.out
 .pytest_cache/
 .ipynb_checkpoints/
-sequence-matching/bjornpixel/
 
 # Test fixture: 3 public-domain Derge texts (tests/fixture/README.md)
 !tests/fixture/

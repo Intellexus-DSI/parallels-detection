@@ -1151,8 +1151,13 @@ Examples:
         logging.error(f"Configuration file not found: {config_path}")
         return 1
 
-    with open(config_path, "r") as f:
-        config = yaml.safe_load(f)
+    with open(config_path, "r", encoding="utf-8") as f:
+        text = os.path.expandvars(f.read())     # ${PARALLELS_DATA_ROOT}, ${RUN_DIR}, ...
+    unset = sorted(set(re.findall(r"\$\{(\w+)\}", text)))
+    if unset:
+        logging.error("Set these environment variables used in %s: %s", config_path, ", ".join(unset))
+        return 1
+    config = yaml.safe_load(text)
 
     logging.info(f"Loaded configuration from: {config_path}")
     check_encoder_revision(_cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL))

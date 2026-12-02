@@ -40,8 +40,9 @@ JSONL texts
 | `char_offsets` | `scripts/add_char_offsets.py` | enriched CSV + EWTS corpus | `*_with_offsets.csv` | `char_offsets.corpus_dir` set |
 | `families` | `detection/src/families.py` | enriched CSV | `*_families.csv`, `*_families_summary.csv` | `families.enabled` |
 
-Each stage reads the previous stage's file and writes a new one next to it;
-nothing is overwritten, so any stage can be re-run on its own.
+Each stage writes new files next to its input; nothing is overwritten, so any
+stage can be re-run on its own. Enriching and char offsets work on the pairs file;
+the post chain's rows are a separate output (below).
 
 ## Setup
 
@@ -92,8 +93,7 @@ python run_pipeline.py --config pipeline_config.yaml --skip families --skip regi
 | File | Use |
 |------|-----|
 | `pipeline_config.yaml` | Example: production settings on the 3-text fixture in `tests/fixture`, outputs in `output/example/`. Runs from a fresh clone; change the paths marked INPUT for your own texts |
-| `pipeline_config_production.yaml` | Production settings, with the measurements behind each value in comments. Paths are machine-specific: edit before use |
-| `pipeline_config_semantic_derge.yaml` | Earlier Derge run, kept for reference. Paths are machine-specific |
+| `pipeline_config_production.yaml` | Production settings, with the measurements behind each value in comments. Paths come from `${PARALLELS_DATA_ROOT}` and `${RUN_DIR}` (environment variables) |
 
 ### Data
 
@@ -114,8 +114,8 @@ Outputs go to each stage's `output/` directory, all git-ignored.
 segmentation, embedding and detection (keep `detection.max_lines_per_file`
 above 0 and `final_output_dir: null`). The later in-process stages load the
 whole pairs file into memory and do not scale: use `scripts/shard_boost.py`
-for boost, `scripts/enrich_sharded.py` for enriching and
-`scripts/corpus_zone_driver.py` for the post chain (sharded by text pair).
+for boost and `scripts/corpus_zone_driver.py` for the post chain and enriching
+(sharded by text pair).
 `scripts/run_corpus.sh ROOT` runs all of it with the production settings
 (input → segmentation → multi-GPU embedding → detection → sharded boost →
 offsets → surface rule at coverage 0.5 → zones → alignment → refinement and

@@ -5,9 +5,12 @@ import os
 import re
 import sys
 
-OLD = {"derge-kangyur": "/data/goody/derge-kangyur",
-       "derge-tengyur": "/data/goody/derge-tengyur"}
-NEW_ROOT = "/data/goody/resplit_2026-07-30"
+# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
+
+OLD = {"derge-kangyur": DATA_ROOT + "/derge-kangyur",
+       "derge-tengyur": DATA_ROOT + "/derge-tengyur"}
+NEW_ROOT = DATA_ROOT + "/resplit_2026-07-30"
 
 FOLIO = re.compile(r"\[\\?\[[^\]]*\]?\\?\]|\[\d+[ab](?:\.\d)?\]")
 # No braces inside a marker match: an unclosed '{D1193'-style marker must be

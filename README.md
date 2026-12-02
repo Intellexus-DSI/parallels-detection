@@ -1,29 +1,12 @@
-# Parallel Text Detection Pipeline
+# Parallel passage detection (Tibetan / Sanskrit)
 
-A pipeline for finding semantically similar text segments across Tibetan/Sanskrit corpora.
+Finds passages in Buddhist canonical texts that say the same thing: verbatim reuse
+(the **surface** channel, sequence matching), close wording with variation (**near-quote**)
+and paraphrase in other words (**semantic**). No LLM at any stage: encoder embeddings,
+string measures and corpus statistics only.
 
-For a walkthrough of the semantic pipeline (stages, the post chain, output files, corpus runs vs text-pair studies) see [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md). The repository holds code only: no corpus, embeddings, labels or outputs are tracked.
-
-## Pipeline Overview
-
-```
-data/*.jsonl → [Segmentation] → [Embedding] → [Detection] → [Boost] → [Core-trim] → [Regions] → [Enriching] → [Families] → [Char offsets] → parallels_enriched.csv
-```
-
-| Stage | Input | Output |
-|-------|-------|--------|
-| 1. Segmentation | JSONL files | CSV files with segments |
-| 2. Embedding | CSV files | NPY embeddings + metadata |
-| 3. Detection | NPY embeddings | CSV with parallel matches |
-| 3b. Boost *(optional)* | pairs CSV | + chain / window recall matches |
-| 3c. Surface *(always on)* | pairs CSV + EWTS corpus | surface-level (sequence-matching) matches over the same texts; pairs they cover leave the semantic set (`_semantic.csv`, routed rows in `_surface_rows.csv`) |
-| 3d. Core-trim *(optional)* | pairs CSV | pairs trimmed to their aligned cores |
-| 3e. Regions *(optional)* | pairs CSV | passage-level region pairs |
-| 4. Enriching | CSV from Detection | Enriched CSV with additional fields |
-| 5. Families *(optional)* | enriched CSV | passage-family grouping |
-| 6. Char offsets *(optional)* | enriched CSV | + char offsets into the EWTS corpus files |
-
-Optional stages run when enabled in the config (`boost.enabled`, `core_trim.enabled`, `regions.enabled`, `families.enabled`); char offsets runs when `char_offsets.corpus_dir` is set. The surface stage runs on every pipeline run unless `surface.enabled: false`: every semantic run also runs the surface-level algorithm, and everything it finds counts as surface-level (`surface.method`, `surface.coverage`; the post chain re-applies the rule to the aligned rows, writing `aligned_refined_surface.csv` next to `aligned_refined.csv`). It needs the EWTS corpus files (`surface.corpus_dir` or `char_offsets.corpus_dir`); for corpus-scale runs point `surface.matches_csv` at an existing sequence-matching output instead of all-pairs matching inside the run. Inside the post chain the in-order alignment also produces merged rows where the two texts' segment boundaries are out of phase (`post.align.merge_beads`, on by default): two adjacent segments are embedded as one text, and a row extends into an unaligned neighbour, or an unaligned segment joins its neighbours' partners, when that reading scores higher; such rows carry `span_a`/`span_b` and `align_kind`. The alignment's string, quoted-lemma and vocabulary gates label rows instead of dropping them (`post.align.gate_mode: route`): the post chain files them as `aligned_refined_near_quote.csv`, near-quotes with variation that the surface channel does not cover, next to the semantic and surface files.
+The repository holds code, configs and a 3-text test fixture. Corpora, embeddings, labels
+and run outputs live on the data disk (see [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#data)).
 
 ## Setup
 
@@ -35,47 +18,57 @@ python3.10 -m venv .venv && source .venv/bin/activate   # or: uv venv --seed -p 
 python -m pytest tests/test_smoke.py   # whole pipeline on the 3-text fixture (~1.5 min, CPU)
 ```
 
-Details, private resources and the server environment: [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#setup).
+Two private Intellexus resources are needed: the `detect_and_convert` GitHub repo and the
+Hugging Face encoder `Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2`. Details and the server
+environment: [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#setup).
 
-## Running the Pipeline
+## The three jobs
 
-```bash
-# Run full pipeline
-python run_pipeline.py --config pipeline_config.yaml
+| Job | How | Guide |
+|---|---|---|
+| **Text-pair study**: a few Tibetan texts → rows for scholars | `python run_pipeline.py --config pipeline_config.yaml` (the example runs on the fixture; change the INPUT paths), then `scripts/make_zone_deliverables.py` | [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md) |
+| **Corpus run**: all Derge texts against each other → the platform's layers | `scripts/run_corpus.sh ROOT` | its header; [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#the-two-kinds-of-run) |
+| **Sanskrit pair run** | `sanskrit/run_jr.py`, `sanskrit/run_v4.py` | [sanskrit/README.md](sanskrit/README.md) |
 
-# Run individual stage (also: boost, surface, core_trim, regions, families, char_offsets)
-python run_pipeline.py --config pipeline_config.yaml --stage segmentation
-python run_pipeline.py --config pipeline_config.yaml --stage embedding
-python run_pipeline.py --config pipeline_config.yaml --stage detection
-python run_pipeline.py --config pipeline_config.yaml --stage enriching
+## Pipeline
+
+`run_pipeline.py` runs these stages in this order. Each writes new files next to its input,
+so nothing is overwritten and any stage can be re-run alone. Enriching and char offsets
+work on the pairs file; the post chain's rows (`*_zones/aligned_refined*.csv`) are a
+separate output.
+
+```
+segmentation → embedding → detection → boost → surface → core_trim → post → regions → enriching → char_offsets → families
 ```
 
-## Directory Structure
+| Stage | Runs | Does |
+|---|---|---|
+| segmentation | always | texts → 7–25-syllable segments (EWTS) |
+| embedding | always | one vector per segment (Tib-Bi-Dharma encoder) |
+| detection | always | nearest neighbours above a cosine threshold (0.75) |
+| boost | `boost.enabled` | chains neighbours of found pairs (recall) |
+| surface | unless `surface.enabled: false` | sequence matching on the same texts; covered pairs leave the semantic set |
+| core_trim | `core_trim.enabled` | trims each pair to its aligned core |
+| post | `post.enabled` | rank → zones → in-order alignment → line refinement → re-cut → semantic / near-quote / surface rows (the scholar deliverable) |
+| regions | `regions.enabled` | passage-level region pairs |
+| enriching | always | string / frame / tier columns on the pairs file |
+| char_offsets | `char_offsets.corpus_dir` set | char offsets into the EWTS corpus files |
+| families | `families.enabled` | passage-family grouping |
+
+One stage: `--stage post`; all but some: `--skip families --skip regions`.
+
+## Repository map
 
 ```
-parallels-detection/
-├── data/                    # Input: raw JSONL files
-├── output/                  # Output: final parallels_enriched.csv
-├── segmentation/            # Stage 1
-├── embedding/               # Stage 2
-├── detection/               # Stage 3 (+ boost / core_trim / regions / families modules)
-├── enriching/               # Stage 4
-├── scripts/                 # Post-pipeline tooling (ranking, filtering, deliverables) — see scripts/README.md
-├── sequence-matching/       # Standalone surface-parallel aligner (own README)
-├── sanskrit/                # Sanskrit pair runs on the same post chain (own README)
-├── run_pipeline.py          # Main orchestrator
-├── SEMANTIC_PIPELINE.md     # Semantic pipeline guide
-├── pipeline_config.yaml     # Default configuration
-├── pipeline_config_production.yaml      # Curated config: production run
-└── pipeline_config_semantic_derge.yaml  # Curated config: semantic Derge run
+run_pipeline.py                  orchestrator
+pipeline_config.yaml             example: production settings on tests/fixture
+pipeline_config_production.yaml  production values with the measurements behind them
+segmentation/ embedding/ detection/ enriching/   pipeline stages (each with a README)
+scripts/                         post chain, corpus run, deliverables (scripts/README.md)
+sequence-matching/               the surface channel (own README)
+sanskrit/                        Sanskrit segmentation and pair runs (own README)
+docs/VALIDATION.md               why each threshold has its value
+tests/                           smoke test + fixture (unit tests sit next to the code)
+install.sh, requirements.txt     environment
+pyshim/                          torch/triton workaround for the shared server env
 ```
-
-## Configuration
-
-Edit `pipeline_config.yaml` to configure all stages. See stage READMEs for details.
-
-## Requirements
-
-- Python 3.10+
-- 16+ GB RAM (for large corpora)
-- GPU recommended for embedding stage

@@ -16,7 +16,7 @@ with the D-number of each source, full text without truncation.
 
 Usage:
     python scripts/discover_stock_phrases.py
-    python scripts/discover_stock_phrases.py --csv /data/goody/output/kangyur_tengyur_all_vs_all.csv
+    python scripts/discover_stock_phrases.py --csv $PARALLELS_DATA_ROOT/output/kangyur_tengyur_all_vs_all.csv
     python scripts/discover_stock_phrases.py --min-freq 50 --max-len-syllables 40
 """
 
@@ -33,9 +33,11 @@ csv.field_size_limit(10 ** 8)
 # parameters
 # ---------------------------------------------------------------------------
 
-DEFAULT_CSV    = "/data/goody/output/kangyur_tengyur_all_vs_all.csv"
-DEFAULT_OUT    = "/data/goody/output/stock_phrase_discovery.docx"
-DEFAULT_REPORT = "/data/goody/output/stock_phrase_discovery_report.txt"
+# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
+DEFAULT_CSV    = DATA_ROOT + "/output/kangyur_tengyur_all_vs_all.csv"
+DEFAULT_OUT    = DATA_ROOT + "/output/stock_phrase_discovery.docx"
+DEFAULT_REPORT = DATA_ROOT + "/output/stock_phrase_discovery_report.txt"
 
 MIN_FREQ          = 30   # minimum total occurrences to consider
 MAX_LEN_SYLLABLES = 60   # ignore texts longer than this many syllables
@@ -64,14 +66,14 @@ def clean_display(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _build_kangyur_set() -> set:
-    d = "/data/goody/derge-kangyur"
+    d = DATA_ROOT + "/derge-kangyur"
     if os.path.isdir(d):
         return {f[:-4] for f in os.listdir(d) if f.endswith('.txt')}
     return set()
 
 _KANGYUR_NUMS = _build_kangyur_set()
 
-# Flat-corpus prefixes (see e.g. /data/goody/nyg_rongzom_all): nyg__ = rnying
+# Flat-corpus prefixes (see e.g. $PARALLELS_DATA_ROOT/nyg_rongzom_all): nyg__ = rnying
 # ma rgyud 'bum, rz__ = Rong zom, zg__ = zla gsang PoC.
 _PREFIX_CORPUS = {'nyg': 'nyg', 'rz': 'rongzom', 'zg': 'zla_gsang'}
 _CORPUS_LETTER = {'kangyur': 'K', 'tengyur': 'T', 'nyg': 'N', 'rongzom': 'R', 'zla_gsang': 'Z'}

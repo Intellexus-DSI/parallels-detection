@@ -38,6 +38,11 @@ python -m src.cli --data-dir ../embedding/output/embeddings_by_line --threshold 
 
 #### CLI Options
 
+Main flags only; `python -m src.cli --help` lists all of them, including the ones
+production sets (`--matches-per-file-pair 10`, `--min-match-syl 10`, `--min-norm-lev 0`,
+`--skip-identical`, threshold 0.75). Values and the reasons for them:
+`../pipeline_config_production.yaml`.
+
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--data-dir` | (required) | Directory with embeddings (contains `embeddings_metadata.json`) |

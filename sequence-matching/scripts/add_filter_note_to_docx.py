@@ -25,6 +25,9 @@ MAX_SYL    = 60
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from stock_phrases import _normalise_for_prefix as normalise  # noqa: E402
 
+# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
+
 def clean(text):
     return re.sub(r'\[\\\[.*?\\\]\]', '', text).strip()
 
@@ -32,7 +35,7 @@ def syl_count(text):
     return len([t for t in re.split(r'[\s/]+', text.strip()) if t])
 
 def _build_kangyur_set():
-    d = "/data/goody/derge-kangyur"
+    d = DATA_ROOT + "/derge-kangyur"
     if os.path.isdir(d):
         return {f[:-4] for f in os.listdir(d) if f.endswith('.txt')}
     return set()
