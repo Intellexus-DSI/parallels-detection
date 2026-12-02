@@ -2,7 +2,7 @@
 """Two-pass zone detection: strict zone finding, generous zone filling.
 
 Pass 1 (decide WHERE the real parallels are): hub-filter the pairs
-(scripts/hub_filter.py rule), cluster survivors into zones (both-side
+(scripts/legacy/hub_filter.py rule), cluster survivors into zones (both-side
 proximity <= --gap), keep zones with >= --zone-min matches and one match
 >= --anchor.
 Pass 2 (decide WHAT to show there): re-admit ALL original pairs falling
@@ -20,7 +20,7 @@ text pair; docs/VALIDATION.md); Sanskrit runs use 0.45 / 0.30. Rows keep documen
 order: strength is a column for re-sorting, not the output order.
 
 Usage:
-  python scripts/anchored_zones.py pairs.csv -o zones_dir/
+  python scripts/post/anchored_zones.py pairs.csv -o zones_dir/
 Outputs: zones.csv (one row per zone, aggregated text + stats) and
 zone_pairs.csv (re-admitted pairs, zone_id column added).
 """

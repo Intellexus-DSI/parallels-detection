@@ -16,7 +16,7 @@ top 8 of 40. Pair-level, raw cosine is still the better single score —
 use CSLS for ranking/aggregating regions, not as a lone threshold.
 
 Usage:
-  python scripts/csls_score.py pairs.csv --embeddings <run>/embedding/embeddings_by_line
+  python scripts/tools/csls_score.py pairs.csv --embeddings <run>/embedding/embeddings_by_line
   # writes pairs CSV + `csls` column (default <input>_csls.csv)
 """
 

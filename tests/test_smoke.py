@@ -1,4 +1,4 @@
-"""End-to-end smoke test: pipeline_config.yaml on the 3-text fixture, on CPU.
+"""End-to-end smoke test: configs/pair_study.yaml on the 3-text fixture, on CPU.
 
 Runs every stage of run_pipeline.py (segmentation, embedding, detection, boost, surface,
 post chain, enriching, char offsets) into a temporary folder and checks the result
@@ -42,7 +42,7 @@ def _model_available():
 @pytest.mark.smoke
 @pytest.mark.skipif(not _model_available(), reason=f"encoder {MODEL} not available (private repo)")
 def test_example_pipeline_matches_pair_pipeline(tmp_path):
-    cfg_text = (REPO / "pipeline_config.yaml").read_text(encoding="utf-8")
+    cfg_text = (REPO / "configs" / "pair_study.yaml").read_text(encoding="utf-8")
     cfg = yaml.safe_load(cfg_text.replace('"output/example/', f'"{tmp_path}/'))
     for key in ("input_file",):
         cfg["segmentation"][key] = str(REPO / cfg["segmentation"][key])

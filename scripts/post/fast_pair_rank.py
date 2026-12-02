@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Fast surrogate of scripts/pair_rank.py — the standing ranker (Tibetan and Sanskrit).
+"""Fast surrogate of scripts/legacy/pair_rank.py — the standing ranker (Tibetan and Sanskrit).
 
 Same features, same formulas, same rank-averaging, same output columns.
 Three performance changes, nothing else:
@@ -286,7 +286,7 @@ def main():
     ap.add_argument("--embeddings", action="append", required=True)
     ap.add_argument("--corpus-stats", required=True)
     ap.add_argument("--stock",
-                    default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                          "sequence-matching", "stock_phrase_prefixes.txt"),
                     help="stock-phrase prefixes (default: the repo's Tibetan list, as pair_rank.py)")
     ap.add_argument("--band-split", type=float, default=0.80)

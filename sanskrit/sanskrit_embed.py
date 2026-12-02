@@ -10,14 +10,14 @@ Usage: CUDA_VISIBLE_DEVICES=<free> python sanskrit_embed.py key1 key2 ...
 import json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import SKT_HOME, default_hf_home  # noqa: E402
+from paths import SKT_OUT, default_hf_home  # noqa: E402
 default_hf_home()
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 if "CUDA_VISIBLE_DEVICES" not in os.environ:
     raise SystemExit("set CUDA_VISIBLE_DEVICES to a completely free GPU")
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(SKT_HOME, "out")
+OUT = SKT_OUT
 EMB = os.path.join(OUT, "emb")
 os.makedirs(EMB, exist_ok=True)
 MODEL_ID = "Qwen/Qwen3-Embedding-8B"

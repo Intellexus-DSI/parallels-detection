@@ -67,6 +67,7 @@ sequence-matching/runs/
 
 # Gold/scholar label data — keep out of the repo (it lives on the data disk)
 scripts/data/
+scripts/*/data/
 
 # Data safety net — no corpus, embeddings, labels or deliverables in the repo.
 # (Force-add with `git add -f` if a small fixture is ever really needed.)

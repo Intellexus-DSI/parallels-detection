@@ -6,9 +6,9 @@ import sys
 from openpyxl import load_workbook
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import out  # noqa: E402
 
-D = data("skt_v4_rerun_2026-12-01/deliverables") + "/"
+D = out("skt_v4_rerun_2026-12-01/deliverables") + "/"
 SRC = D + "Segmentation_Grammar_Abhidharma_v4_2026-12-01.xlsx"
 G1, G2, AB = ("Segmentation_Grammar_1_KV_MBh_v4_2026-12-01.xlsx",
               "Segmentation_Grammar_2_Ny_PM_v4_2026-12-01.xlsx",

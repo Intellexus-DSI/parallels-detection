@@ -30,12 +30,11 @@ import unicodedata
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import data, out  # noqa: E402
 from gretil_kv_akvy import norm_iast, unjoin  # noqa: E402
 
-ROOT = data("shanshan_texts_2026-10-20")
-RAW = os.path.join(ROOT, "raw")
-RUN = os.path.join(ROOT, "run")
+RAW = data("shanshan_texts_2026-10-20", "raw")
+RUN = out("shanshan_texts_2026-10-20", "run")
 
 TEXTS = {  # fid: (key, raw file, title)
     "AKBh": ("akbh_shj", "AKBh_kosabhashya.txt", "Abhidharmakośabhāṣya (Vasubandhu)"),

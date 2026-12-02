@@ -1,0 +1,707 @@
+VOLUME -> D-NUMBER MAPPING (Derge Kangyur / Tengyur)
+Derived from {D####} markers in the Esukhia source volume files.
+'(cont.)' = volume opens with the continuation of a text begun in the previous volume.
+'*' after a D number = that text continues across more than one volume.
+
+===== KANGYUR (103 volumes) =====
+
+vol 001  ['dul ba, ka]
+    D1*
+vol 002  ['dul ba, kha]
+    D1 (cont.)
+vol 003  ['dul ba, ga]
+    D1*
+vol 004  ['dul ba, nga]
+    D1 (cont.)
+vol 005  ['dul ba, ca]
+    D2, D3*
+vol 006  ['dul ba, cha]
+    D3 (cont.)
+vol 007  ['dul ba, ja]
+    D3 (cont.)
+vol 008  ['dul ba, nya]
+    D3 (cont.)
+vol 009  ['dul ba, ta]
+    D4, D5
+vol 010  ['dul ba, tha]
+    D6*
+vol 011  ['dul ba, da]
+    D6 (cont.)
+vol 012  ['dul ba, na]
+    D7, D7a*
+vol 013  ['dul ba, pa]
+    D7a (cont.)
+vol 014  ['bum, ka]
+    D8*
+vol 015  ['bum, kha]
+    D8 (cont.)
+vol 016  ['bum, ga]
+    D8 (cont.)
+vol 017  ['bum, nga]
+    D8 (cont.)
+vol 018  ['bum, ca]
+    D8 (cont.)
+vol 019  ['bum, cha]
+    D8 (cont.)
+vol 020  ['bum, ja]
+    D8 (cont.)
+vol 021  ['bum, nya]
+    D8 (cont.)
+vol 022  ['bum, ta]
+    D8 (cont.)
+vol 023  ['bum, tha]
+    D8 (cont.)
+vol 024  ['bum, da]
+    D8 (cont.)
+vol 025  ['bum, na]
+    D8 (cont.)
+vol 026  [nyi khri, ka]
+    D9*
+vol 027  [nyi khri, kha]
+    D9 (cont.)
+vol 028  [nyi khri, ga]
+    D9 (cont.)
+vol 029  [khri brgyad, ka]
+    D10*
+vol 030  [khri brgyad, kha]
+    D10 (cont.)
+vol 031  [khri brgyad, ga]
+    D10 (cont.), D11*
+vol 032  [khri pa, nga]
+    D11 (cont.)
+vol 033  [brgyad stong pa]
+    D12
+vol 034  [shes rab sna tshogs]
+    D13-D43
+vol 035  [phal chen, ka]
+    D44*
+vol 036  [phal chen, kha]
+    D44*
+vol 037  [phal chen, ga]
+    D44*
+vol 038  [phal chen, a]
+    D44 (cont.)
+vol 039  [dkon brtsegs, ka]
+    D45-D49
+vol 040  [dkon brtsegs, kha]
+    D50-D55, D56*
+vol 041  [dkon brtsegs, ga]
+    D56 (cont.), D57-D59
+vol 042  [dkon brtsegs, nga]
+    D60-D63
+vol 043  [dkon brtsegs, ca]
+    D64-D79, D80*
+vol 044  [dkon brtsegs, cha]
+    D80 (cont.), D81-D93
+vol 045  [mdo sde, ka]
+    D94
+vol 046  [mdo sde, kha]
+    D95-D98
+vol 047  [mdo sde, ga]
+    D99, D100
+vol 048  [mdo sde, nga]
+    D101-D105
+vol 049  [mdo sde, ca]
+    D106-D109
+vol 050  [mdo sde, cha]
+    D110-D112
+vol 051  [mdo sde, ja]
+    D113-D118
+vol 052  [mdo sde, nya]
+    D119*
+vol 053  [mdo sde, ta]
+    D119 (cont.)
+vol 054  [mdo sde, tha]
+    D120-D126
+vol 055  [mdo sde, da]
+    D127-D132
+vol 056  [mdo sde, na]
+    D133-D141
+vol 057  [mdo sde, pa]
+    D142-D151
+vol 058  [mdo sde, pha]
+    D152-D157
+vol 059  [mdo sde, ba]
+    D158-D171
+vol 060  [mdo sde, ma]
+    D172-D180
+vol 061  [mdo sde, tsa]
+    D181-D200
+vol 062  [mdo sde, tsha]
+    D201-D219
+vol 063  [mdo sde, dza]
+    D220-D230
+vol 064  [mdo sde, wa]
+    D231-D237
+vol 065  [mdo sde, zha]
+    D238-D242
+vol 066  [mdo sde, za]
+    D243-D261
+vol 067  [mdo sde, 'a]
+    D262-D266
+vol 068  [mdo sde, ya]
+    D267-D286, D287*
+vol 069  [mdo sde, ra]
+    D287 (cont.)
+vol 070  [mdo sde, la]
+    D287 (cont.)
+vol 071  [mdo sde, sha]
+    D287 (cont.), D288-D300
+vol 072  [mdo sde, sa]
+    D301-D339
+vol 073  [mdo sde, ha]
+    D340*
+vol 074  [mdo sde, a]
+    D340 (cont.), D341, D342
+vol 075  [mdo sde, aM]
+    D343-D346
+vol 076  [mdo sde, AMH]
+    D347-D359, D359a
+vol 077  [rgyud 'bum, ka]
+    D360-D369
+vol 078  [rgyud 'bum, kha]
+    D370-D373
+vol 079  [rgyud 'bum, ga]
+    D374-D416
+vol 080  [rgyud 'bum, nga]
+    D417-D431
+vol 081  [rgyud 'bum, ca]
+    D432-D449
+vol 082  [rgyud 'bum, cha]
+    D450-D453
+vol 083  [rgyud 'bum, ja]
+    D454-D460, D460a, D461-D478
+vol 084  [rgyud 'bum, nya]
+    D479, D480
+vol 085  [rgyud 'bum, ta]
+    D481-D489
+vol 086  [rgyud 'bum, tha]
+    D490-D495
+vol 087  [rgyud 'bum, da]
+    D496-D505, D505a, D506
+vol 088  [rgyud 'bum, na]
+    D507-D537, D538*, D539*, D539a*, D539b*, D539c*, D539d*, D539e*, D539f*, D540-D543
+vol 089  [rgyud 'bum, pa]
+    D544-D556
+vol 090  [rgyud 'bum, pha]
+    D557-D603, D604*
+vol 091  [rgyud 'bum, ba]
+    D604 (cont.), D605-D673, D673a, D674-D685
+vol 092  [rgyud 'bum, ma]
+    D686*
+vol 093  [rgyud 'bum, tsa]
+    D686 (cont.), D687-D723, D724*
+vol 094  [rgyud 'bum, tsha]
+    D724 (cont.), D725-D745
+vol 095  [rgyud 'bum, dza]
+    D746-D751
+vol 096  [rgyud 'bum, wa]
+    D752-D827
+vol 097  [rnying rgyud, ka]
+    D828-D830
+vol 098  [rnying rgyud, kha]
+    D831-D835
+vol 099  [rnying rgyud, ga]
+    D836-D841, D841a, D842, D842a, D843, D844
+vol 100  [gzungs 'dus, e]
+    D846, D846a, D847-D945
+vol 101  [gzungs 'dus, waM]
+    D946-D1059, D1059a, D1060-D1108
+vol 102  [dri med 'od, shrI]
+    D845*
+vol 103  [dkar chag]
+    D845 (cont.), D538*, D539*, D539a*, D539b*, D539c*, D539d*, D539e*, D539f*, D539g, D539h
+
+--- KANGYUR: texts spanning multiple volumes ---
+D1: volumes 001, 002, 003, 004
+D3: volumes 005, 006, 007, 008
+D6: volumes 010, 011
+D7a: volumes 012, 013
+D8: volumes 014, 015, 016, 017, 018, 019, 020, 021, 022, 023, 024, 025
+D9: volumes 026, 027, 028
+D10: volumes 029, 030, 031
+D11: volumes 031, 032
+D44: volumes 035, 036, 037, 038
+D56: volumes 040, 041
+D80: volumes 043, 044
+D119: volumes 052, 053
+D287: volumes 068, 069, 070, 071
+D340: volumes 073, 074
+D538: volumes 088, 103
+D539: volumes 088, 103
+D539a: volumes 088, 103
+D539b: volumes 088, 103
+D539c: volumes 088, 103
+D539d: volumes 088, 103
+D539e: volumes 088, 103
+D539f: volumes 088, 103
+D604: volumes 090, 091
+D686: volumes 092, 093
+D724: volumes 093, 094
+D845: volumes 102, 103
+
+===== TENGYUR (213 volumes) =====
+
+vol 001  [bstod tshogs, ka]
+    D1109-D1165, D1167-D1179
+vol 002  [rgyud 'grel, ka]
+    D1180, D1181
+vol 003  [rgyud 'grel, kha]
+    D1183, D1184
+vol 004  [rgyud 'grel, ga]
+    D1185-D1189
+vol 005  [rgyud 'grel, nga]
+    D1190, D1191
+vol 006  [rgyud 'grel, ca]
+    D1192, D1194, D1195, D1197
+vol 007  [rgyud 'grel, cha]
+    D1198
+vol 008  [rgyud 'grel, ja]
+    D1199-D1217
+vol 009  [rgyud 'grel, nya]
+    D1218-D1262
+vol 010  [rgyud 'grel, ta]
+    D1263-D1314, D1314a, D1315-D1320, D1320a, D1321-D1345
+vol 011  [rgyud 'grel, tha]
+    D1346, D1347*
+vol 012  [rgyud 'grel, da]
+    D1347 (cont.)
+vol 013  [rgyud 'grel, na]
+    D1348-D1352
+vol 014  [rgyud 'grel, pa]
+    D1353-D1385, D1387, D1388
+vol 015  [rgyud 'grel, pha]
+    D1389-D1400
+vol 016  [rgyud 'grel, ba]
+    D1401-D1404
+vol 017  [rgyud 'grel, ma]
+    D1405-D1412
+vol 018  [rgyud 'grel, tsa]
+    D1413, D1414
+vol 019  [rgyud 'grel, tsha]
+    D1415-D1418
+vol 020  [rgyud 'grel, dza]
+    D1419
+vol 021  [rgyud 'grel, wa]
+    D1420-D1453
+vol 022  [rgyud 'grel, zha]
+    D1454-D1513, D1513a, D1514, D1515
+vol 023  [rgyud 'grel, za]
+    D1516-D1572
+vol 024  [rgyud 'grel, 'a]
+    D1573-D1599, D1599a, D1600-D1607
+vol 025  [rgyud 'grel, ya]
+    D1608-D1618, D1618a, D1619-D1648
+vol 026  [rgyud 'grel, ra]
+    D1649-D1660
+vol 027  [rgyud 'grel, la]
+    D1661-D1682
+vol 028  [rgyud 'grel, sha]
+    D1683-D1709, D1709a, D1710-D1783
+vol 029  [rgyud 'grel, sa]
+    D1784, D1784a
+vol 030  [rgyud 'grel, ha]
+    D1785-D1787
+vol 031  [rgyud 'grel, a]
+    D1788-D1792
+vol 032  [rgyud 'grel, ki]
+    D1793*
+vol 033  [rgyud 'grel, khi]
+    D1793 (cont.), D1794
+vol 034  [rgyud 'grel, gi]
+    D1795
+vol 035  [rgyud 'grel, ngi]
+    D1796-D1825
+vol 036  [rgyud 'grel, ci]
+    D1826-D1837
+vol 037  [rgyud 'grel, chi]
+    D1838, D1839, D1839a, D1840-D1842
+vol 038  [rgyud 'grel, ji]
+    D1843-D1845
+vol 039  [rgyud 'grel, nyi]
+    D1846, D1847
+vol 040  [rgyud 'grel, ti]
+    D1848-D1850, D1851*
+vol 041  [rgyud 'grel, thi]
+    D1851 (cont.), D1852
+vol 042  [rgyud 'grel, di]
+    D1853-D1868
+vol 043  [rgyud 'grel, ni]
+    D1869-D1873
+vol 044  [rgyud 'grel, pi]
+    D1874-D1898, D1900-D1902
+vol 045  [rgyud 'grel, phi]
+    D1903-D1916
+vol 046  [rgyud 'grel, bi]
+    D1917-D1922
+vol 047  [rgyud 'grel, mi]
+    D1923-D1935, D1935a, D1935b, D1936-D2008, D2008a, D2009-D2013, D2013a
+vol 048  [rgyud 'grel, tsi]
+    D2014-D2091
+vol 049  [rgyud 'grel, tshi]
+    D2092-D2173
+vol 050  [rgyud 'grel, dzi]
+    D2174-D2216
+vol 051  [rgyud 'grel, wi]
+    D2217-D2237, D2237a, D2238-D2259
+vol 052  [rgyud 'grel, zhi]
+    D2260-D2305, D2313-D2340
+vol 053  [rgyud 'grel, zi]
+    D2341-D2500
+vol 054  [rgyud 'grel, 'i]
+    D2501, D2502
+vol 055  [rgyud 'grel, yi]
+    D2503*
+vol 056  [rgyud 'grel, ri]
+    D2503 (cont.), D2504-D2509
+vol 057  [rgyud 'grel, li]
+    D2510*
+vol 058  [rgyud 'grel, shi]
+    D2510 (cont.)
+vol 059  [rgyud 'grel, si]
+    D2511, D2512*
+vol 060  [rgyud 'grel, hi]
+    D2512 (cont.)
+vol 061  [rgyud 'grel, i]
+    D2512 (cont.), D2513-D2515
+vol 062  [rgyud 'grel, ku]
+    D2516-D2531
+vol 063  [rgyud 'grel, khu]
+    D2532-D2534
+vol 064  [rgyud 'grel, gu]
+    D2535-D2542
+vol 065  [rgyud 'grel, ngu]
+    D2543, D2544, D2544a, D2544b, D2545, D2545a, D2546-D2590
+vol 066  [rgyud 'grel, cu]
+    D2591-D2625
+vol 067  [rgyud 'grel, chu]
+    D2626, D2627
+vol 068  [rgyud 'grel, ju]
+    D2628-D2661
+vol 069  [rgyud 'grel, nyu]
+    D2662, D2663, D2663a*
+vol 070  [rgyud 'grel, tu]
+    D2663a (cont.), D2664-D2669
+vol 071  [rgyud 'grel, thu]
+    D2670-D2682, D2682a, D2683-D2689
+vol 072  [rgyud 'grel, du]
+    D2690-D2693
+vol 073  [rgyud 'grel, nu]
+    D2694-D2733, D2733a, D2734, D2735, D2735a, D2736, D2736a, D2737-D2880, D2880a, D2881-D2896, D2896a, D2897-D2936
+vol 074  [rgyud 'grel, pu]
+    D2937-D3076, D3076a, D3078-D3135, D3137-D3139
+vol 075  [rgyud 'grel, phu]
+    D3140-D3225
+vol 076  [rgyud 'grel, bu]
+    D3226-D3245, D3245a, D3245b, D3246-D3305
+vol 077  [rgyud 'grel, mu]
+    D3306-D3569, D3571-D3661, D3661a, D3662-D3704
+vol 078  [rgyud 'grel, tsu]
+    D3705-D3719
+vol 079  [rgyud 'grel, tshu]
+    D3720-D3778, D3780-D3785
+vol 080  [sher phyin, ka]
+    D3786, D3787
+vol 081  [sher phyin, kha]
+    D3788, D3789
+vol 082  [sher phyin, ga]
+    D3790*
+vol 083  [sher phyin, nga]
+    D3790 (cont.)
+vol 084  [sher phyin, ca]
+    D3790 (cont.)
+vol 085  [sher phyin, cha]
+    D3791
+vol 086  [sher phyin, ja]
+    D3792-D3795
+vol 087  [sher phyin, nya]
+    D3796-D3799
+vol 088  [sher phyin, ta]
+    D3800-D3802
+vol 089  [sher phyin, tha]
+    D3803, D3804
+vol 090  [sher phyin, da]
+    D3805, D3806
+vol 091  [sher phyin, na]
+    D3807*
+vol 092  [sher phyin, pa]
+    D3807 (cont.)
+vol 093  [sher phyin, pha]
+    D3808-D3810
+vol 094  [sher phyin, ba]
+    D3811
+vol 095  [sher phyin, ma]
+    D3812-D3823
+vol 096  [dbu ma, tsa]
+    D3824-D3842, D3844, D3845
+vol 097  [dbu ma, tsha]
+    D3846-D3854
+vol 098  [dbu ma, dza]
+    D3855-D3858
+vol 099  [dbu ma, wa]
+    D3859*
+vol 100  [dbu ma, zha]
+    D3859 (cont.)
+vol 101  [dbu ma, za]
+    D3859 (cont.)
+vol 102  [dbu ma, 'a]
+    D3860-D3863
+vol 103  [dbu ma, ya]
+    D3864-D3869
+vol 104  [dbu ma, ra]
+    D3870
+vol 105  [dbu ma, la]
+    D3871-D3873
+vol 106  [dbu ma, sha]
+    D3874, D3875, D3875a, D3876-D3880
+vol 107  [dbu ma, sa]
+    D3881-D3889
+vol 108  [dbu ma, ha]
+    D3890-D3897
+vol 109  [dbu ma, a]
+    D3898-D3907
+vol 110  [dbu ma, ki]
+    D3908-D3938
+vol 111  [dbu ma, khi]
+    D3939-D3960
+vol 112  [dbu ma, gi]
+    D3961-D3974, D3976, D3978, D3980
+vol 113  [mdo sde, ngi]
+    D3981-D3990, D3990a, D3991-D3993
+vol 114  [mdo sde, ci]
+    D3994
+vol 115  [mdo sde, chi]
+    D3995-D3997
+vol 116  [mdo sde, ji]
+    D3998-D4009
+vol 117  [mdo sde, nyi]
+    D4010-D4015
+vol 118  [mdo sde, ti]
+    D4016*
+vol 119  [mdo sde, thi]
+    D4016 (cont.)
+vol 120  [mdo sde, di]
+    D4016 (cont.), D4017
+vol 121  [mdo sde, ni]
+    D4018
+vol 122  [mdo sde, pi]
+    D4019
+vol 123  [sems tsam, phi]
+    D4020-D4026
+vol 124  [sems tsam, bi]
+    D4027-D4033
+vol 125  [sems tsam, mi]
+    D4034*
+vol 126  [sems tsam, tsi]
+    D4034 (cont.)
+vol 127  [sems tsam, tshi]
+    D4035
+vol 128  [sems tsam, dzi]
+    D4036
+vol 129  [sems tsam, wi]
+    D4037
+vol 130  [sems tsam, zhi]
+    D4038*
+vol 131  [sems tsam, zi]
+    D4038 (cont.), D4039*
+vol 132  [sems tsam, 'i]
+    D4039 (cont.), D4042, D4043, D4045, D4046
+vol 133  [sems tsam, yi]
+    D4047
+vol 134  [sems tsam, ri]
+    D4048-D4052
+vol 135  [sems tsam, li]
+    D4053, D4054
+vol 136  [sems tsam, shi]
+    D4055-D4066
+vol 137  [sems tsam, si]
+    D4067-D4069
+vol 138  [sems tsam, hi]
+    D4070-D4085
+vol 139  [mngon pa, i]
+    D4086-D4088
+vol 140  [mngon pa, ku]
+    D4089, D4090*
+vol 141  [mngon pa, khu]
+    D4090 (cont.), D4091
+vol 142  [mngon pa, gu]
+    D4092*
+vol 143  [mngon pa, ngu]
+    D4092 (cont.)
+vol 144  [mngon pa, cu]
+    D4093*
+vol 145  [mngon pa, chu]
+    D4093 (cont.)
+vol 146  [mngon pa, ju]
+    D4094*
+vol 147  [mngon pa, nyu]
+    D4094 (cont.), D4095-D4098
+vol 148  [mngon pa, tu]
+    D4099, D4100*
+vol 149  [mngon pa, thu]
+    D4100 (cont.), D4101-D4103
+vol 150  ['dul ba, du]
+    D4104*
+vol 151  ['dul ba, nu]
+    D4104 (cont.), D4105
+vol 152  ['dul ba, pu]
+    D4106*
+vol 153  ['dul ba, phu]
+    D4106 (cont.)
+vol 154  ['dul ba, bu]
+    D4106 (cont.), D4107
+vol 155  ['dul ba, mu]
+    D4108-D4111
+vol 156  ['dul ba, tsu]
+    D4112, D4113
+vol 157  ['dul ba, tshu]
+    D4114
+vol 158  ['dul ba, dzu]
+    D4115, D4116
+vol 159  ['dul ba, wu]
+    D4117, D4118
+vol 160  ['dul ba, zhu]
+    D4119*
+vol 161  ['dul ba, zu]
+    D4119 (cont.)
+vol 162  ['dul ba, 'u]
+    D4120*
+vol 163  ['dul ba, yu]
+    D4120 (cont.)
+vol 164  ['dul ba, ru]
+    D4121
+vol 165  ['dul ba, lu]
+    D4122
+vol 166  ['dul ba, shu]
+    D4123-D4126
+vol 167  ['dul ba, su]
+    D4127-D4149
+vol 168  [skyes rabs, hu]
+    D4150, D4151
+vol 169  [skyes rabs, u]
+    D4152-D4154
+vol 170  ['khri shing, ke]
+    D4155*
+vol 171  ['khri shing, khe]
+    D4155 (cont.)
+vol 172  [skyes rabs, ge]
+    D4156-D4171
+vol 173  [spring yig nge]
+    D4172-D4202
+vol 174  [tshad ma, ce]
+    D4203-D4216
+vol 175  [tshad ma, che]
+    D4217-D4219
+vol 176  [tshad ma, je]
+    D4220*
+vol 177  [tshad ma, nye]
+    D4220 (cont.)
+vol 178  [tshad ma, te]
+    D4221*
+vol 179  [tshad ma, the]
+    D4221 (cont.)
+vol 180  [tshad ma, de]
+    D4222*
+vol 181  [tshad ma, ne]
+    D4222 (cont.)
+vol 182  [tshad ma, pe]
+    D4223, D4224
+vol 183  [tshad ma, phe]
+    D4225, D4226*
+vol 184  [tshad ma, be]
+    D4226 (cont.)
+vol 185  [tshad ma, me]
+    D4226 (cont.)
+vol 186  [tshad ma, tse]
+    D4226 (cont.)
+vol 187  [tshad ma, tshe]
+    D4227, D4228
+vol 188  [tshad ma, dze]
+    D4229
+vol 189  [tshad ma, we]
+    D4230-D4235
+vol 190  [tshad ma, zhe]
+    D4236-D4265
+vol 191  [tshad ma, ze]
+    D4266, D4267*
+vol 192  [tshad ma, 'e]
+    D4267 (cont.)
+vol 193  [tshad ma, ye]
+    D4268
+vol 194  [sgra mdo, re]
+    D4269-D4281
+vol 195  [sgra mdo, le]
+    D4282-D4286
+vol 196  [sgra mdo, she]
+    D4287-D4296
+vol 197  [sgra mdo, se]
+    D4297-D4305
+vol 198  [gso rig he]
+    D4306-D4310, D4311*
+vol 199  [gso rig e]
+    D4311 (cont.)
+vol 200  [gso rig ko]
+    D4312*
+vol 201  [gso rig kho]
+    D4312 (cont.)
+vol 202  [gso rig go]
+    D4312 (cont.)
+vol 203  [sna tshogs, ngo]
+    D4313-D4345
+vol 204  [sna tshogs, co]
+    D4346-D4357
+vol 205  [sna tshogs, cho]
+    D4358*
+vol 206  [sna tshogs, jo]
+    D4358 (cont.), D4359-D4364
+vol 207  [sna tshogs, nyo]
+    D4365-D4400, D4400a, D4401-D4419, D4419a
+vol 208  [sgra mdo, to]
+    D4420, D4420a
+vol 209  [sna tshogs, tho]
+    D4421*
+vol 210  [sna tshogs, do]
+    D4421 (cont.)
+vol 211  [sna tshogs, no]
+    D4422-D4439, D4441-D4451
+vol 212  [sna tshogs, po]
+    D4452-D4463, D4464*
+vol 213  [dkar chag]
+    D4464 (cont.)
+
+--- TENGYUR: texts spanning multiple volumes ---
+D1347: volumes 011, 012
+D1793: volumes 032, 033
+D1851: volumes 040, 041
+D2503: volumes 055, 056
+D2510: volumes 057, 058
+D2512: volumes 059, 060, 061
+D2663a: volumes 069, 070
+D3790: volumes 082, 083, 084
+D3807: volumes 091, 092
+D3859: volumes 099, 100, 101
+D4016: volumes 118, 119, 120
+D4034: volumes 125, 126
+D4038: volumes 130, 131
+D4039: volumes 131, 132
+D4090: volumes 140, 141
+D4092: volumes 142, 143
+D4093: volumes 144, 145
+D4094: volumes 146, 147
+D4100: volumes 148, 149
+D4104: volumes 150, 151
+D4106: volumes 152, 153, 154
+D4119: volumes 160, 161
+D4120: volumes 162, 163
+D4155: volumes 170, 171
+D4220: volumes 176, 177
+D4221: volumes 178, 179
+D4222: volumes 180, 181
+D4226: volumes 183, 184, 185, 186
+D4267: volumes 191, 192
+D4311: volumes 198, 199
+D4312: volumes 200, 201, 202
+D4358: volumes 205, 206
+D4421: volumes 209, 210
+D4464: volumes 212, 213
+

@@ -28,12 +28,12 @@ import numpy as np
 from rapidfuzz import fuzz
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-PAR = os.path.join(BASE, "out", "parallels")
 import sys  # noqa: E402
 sys.path.insert(0, BASE)
-from paths import SKT_HOME  # noqa: E402
-EMB = os.path.join(SKT_HOME, "out", "emb")
-TUN = os.path.join(BASE, "out", "tuning")
+from paths import SKT_OUT  # noqa: E402
+EMB = os.path.join(SKT_OUT, "emb")
+PAR = os.path.join(SKT_OUT, "parallels")      # was <code dir>/out/parallels before 2026-12-02
+TUN = os.path.join(SKT_OUT, "tuning")
 KEYS = {"PV": "dharmakirti_pramanavartika", "PVSV": "dharmakirti_pramanavartikasvavrtti",
         "NBindu": "dharmakirti_nyayabindu", "NM": "jayantabhatta_nyayamanjari",
         "VyV": "vyomasiva_vyomavati", "NBhu": "bhasarvajna_nyayabhusana",

@@ -12,7 +12,7 @@ when both of its sides sit inside the same surface match (>= --containment
 of the side's syllable 3-grams appear in that surface match's text).
 
 Usage:
-  python scripts/surface_dedup.py semantic_pairs.csv surface_matches.csv -o deduped.csv
+  python scripts/legacy/surface_dedup.py semantic_pairs.csv surface_matches.csv -o deduped.csv
 """
 
 import argparse

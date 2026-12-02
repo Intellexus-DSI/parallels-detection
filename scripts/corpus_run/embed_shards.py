@@ -10,7 +10,7 @@ line_NNNNNN_embeddings.npy + line_NNNNNN_segments.csv atomically. Several worker
 one per GPU) may run at once; a killed worker leaves a stale lock that `work --steal-after SEC`
 reclaims. The files are the embedding stage's per_line store (segment_id = line_(Sentence_Order+1)),
 so detection reads them unchanged. Built for the 2026-11-02 query-vs-corpus run; in the repo since
-2026-11-30 for corpus runs (scripts/run_corpus.sh).
+2026-11-30 for corpus runs (scripts/corpus_run/run_corpus.sh).
 """
 import argparse
 import csv

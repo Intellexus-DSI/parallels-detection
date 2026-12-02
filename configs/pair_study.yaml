@@ -1,0 +1,43 @@
+# A text-pair study on the 3-text fixture in tests/fixture (Derge D3177, D3319, D3454;
+# public domain), with the production settings.
+#
+#   python run_pipeline.py --config configs/pair_study.yaml
+#
+# Every value not set here comes from configs/production.yaml (run_pipeline.py reads this
+# file on top of it). This file only says where the inputs are and where outputs go.
+# Runs from a fresh clone (after setup, see README.md) in a few minutes, on CPU or GPU;
+# everything is written under output/example/ (git-ignored).
+#
+# For your own texts: copy this file outside the repo, change the paths marked INPUT and
+# the output folder (SEMANTIC_PIPELINE.md, "Text-pair study recipe"). For thousands of
+# texts use scripts/corpus_run/run_corpus.sh (configs/corpus.yaml).
+
+segmentation:
+  input_file: "tests/fixture/input.jsonl"   # INPUT: one text per line, {"text": Unicode Tibetan,
+                                            # "file_id": ...}; build it from EWTS .txt files with
+                                            # scripts/inputs/build_input_jsonl.py
+  output_dir: "output/example/segmentation"
+
+embedding:
+  input_dir: "output/example/segmentation/exclusive/Full_Files"
+  output_dir: "output/example/embedding"
+
+detection:
+  data_dir: "output/example/embedding/embeddings_by_line"
+  output_path: "output/example/detection/parallels.csv"
+
+surface:
+  corpus_dir: "tests/fixture/corpus"        # INPUT: the same texts as EWTS .txt, {File_ID}.txt
+
+post:
+  rank:
+    corpus_stats: "auto"          # INPUT: corpus syllable statistics. "auto" builds them from this
+                                  # run's own texts (fine for the fixture); for a real study point at
+                                  # the corpus-wide pickle, ${PARALLELS_DATA_ROOT}/improve/corpus_stats.pkl
+
+enriching:
+  output:
+    path: "output/example/enriching/parallels_enriched.csv"
+
+char_offsets:
+  corpus_dir: "tests/fixture/corpus"        # INPUT: same EWTS files as surface.corpus_dir

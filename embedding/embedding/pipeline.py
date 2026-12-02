@@ -305,7 +305,7 @@ class EmbeddingPipeline:
             raise ValueError(
                 "per_line mode requires a single source CSV — Source_Line_Number is not "
                 "unique across files; concatenate inputs before segmentation "
-                "(see pipeline_config.yaml derge-both.jsonl note)"
+                "(one input JSONL per run, as scripts/inputs/build_input_jsonl.py writes)"
             )
 
 

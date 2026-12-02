@@ -51,9 +51,19 @@ need: [docs/SERVER.md](docs/SERVER.md).
 
 | Job | How | Guide |
 |---|---|---|
-| **Text-pair study**: a few Tibetan texts → rows for scholars | `run_pipeline.py` with a copy of `pipeline_config.yaml`, then `scripts/make_pair_xlsx.py` | [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#text-pair-study-recipe) (step by step) |
-| **Corpus run**: all Derge texts against each other → the platform's layers | `scripts/run_corpus.sh ROOT` | its header; [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#the-two-kinds-of-run) |
-| **Sanskrit pair run** | `sanskrit/run_jr.py`, `sanskrit/run_v4.py` | [sanskrit/README.md](sanskrit/README.md) |
+| **Text-pair study**: a few Tibetan texts → rows for scholars | `run_pipeline.py` with a copy of `configs/pair_study.yaml`, then `scripts/deliverables/make_pair_xlsx.py` | [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#text-pair-study-recipe) (step by step) |
+| **Corpus run**: all Derge texts against each other → the platform's layers | `scripts/corpus_run/run_corpus.sh ROOT` | its header; [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#the-two-kinds-of-run) |
+| **Sanskrit pair run** | `sanskrit/run_jr.py`, `sanskrit/run_v4.py` (outputs go to `$PARALLELS_OUT_ROOT`) | [sanskrit/README.md](sanskrit/README.md) |
+
+## Settings
+
+**`configs/production.yaml` holds every setting of the method** (thresholds, gates, zone and
+alignment parameters, enrichers), each with the measurement behind it. `run_pipeline.py`
+reads any job config on top of it, so a job config only says where inputs and outputs are:
+`configs/pair_study.yaml` (the 3-text fixture) and `configs/corpus.yaml` (the corpus run,
+which `run_corpus.sh` turns into `ROOT/config.yaml`). The scripts' own flag defaults equal
+the production values (`tests/test_settings.py`). See the values a run will use with
+`python run_pipeline.py --config X.yaml --print-config`.
 
 ## Pipeline
 
@@ -63,7 +73,7 @@ work on the pairs file; the post chain's rows (`*_zones/aligned_refined*.csv`) a
 separate output.
 
 ```
-segmentation → embedding → detection → boost → surface → core_trim → post → regions → enriching → char_offsets → families
+segmentation → embedding → detection → boost → surface → core_trim → post → enriching → char_offsets
 ```
 
 | Stage | Runs | Does |
@@ -71,30 +81,31 @@ segmentation → embedding → detection → boost → surface → core_trim →
 | segmentation | always | texts → 7–25-syllable segments (EWTS) |
 | embedding | always | one vector per segment (Tib-Bi-Dharma encoder) |
 | detection | always | nearest neighbours above a cosine threshold (0.75) |
-| boost | `boost.enabled` | chains neighbours of found pairs (recall) |
+| boost | `boost.enabled` (on) | chains neighbours of found pairs (recall) |
 | surface | unless `surface.enabled: false` | sequence matching on the same texts; covered pairs leave the semantic set |
-| core_trim | `core_trim.enabled` | trims each pair to its aligned core |
-| post | `post.enabled` | rank → zones → in-order alignment → line refinement → re-cut → semantic / near-quote / surface rows (the scholar deliverable) |
-| regions | `regions.enabled` | passage-level region pairs |
-| enriching | always | string / frame / tier columns on the pairs file |
+| core_trim | `core_trim.enabled` (off) | trims each pair to its aligned core |
+| post | `post.enabled` (on; off in corpus.yaml) | rank → zones → in-order alignment → line refinement → re-cut → semantic / near-quote / surface rows (the scholar deliverable) |
+| enriching | always | string / template / tier columns on the pairs file |
 | char_offsets | `char_offsets.corpus_dir` set | char offsets into the EWTS corpus files |
-| families | `families.enabled` | passage-family grouping |
 
-One stage: `--stage post`; all but some: `--skip families --skip regions`.
+One stage: `--stage post`; all but some: `--skip core_trim --skip char_offsets`.
 
 ## Repository map
 
 ```
 run_pipeline.py                  orchestrator
-pipeline_config.yaml             example: production settings on tests/fixture
-pipeline_config_production.yaml  production values with the measurements behind them
+configs/                         production.yaml (all settings), pair_study.yaml, corpus.yaml
 segmentation/ embedding/ detection/ enriching/   pipeline stages (each with a README)
-scripts/                         post chain, corpus run, deliverables (scripts/README.md)
+scripts/post/                    the post chain (rank, zones, alignment, refine, re-cut, surface rule)
+scripts/corpus_run/              the corpus run (run_corpus.sh and its sharded drivers)
+scripts/inputs/                  corpus and input building (Derge split, input JSONL, corpus stats)
+scripts/deliverables/            scholar workbooks and Word files
+scripts/tools/, scripts/legacy/  evaluation and one-off tools; steps only old Sanskrit drivers use
 sequence-matching/               the surface channel (own README)
 sanskrit/                        Sanskrit segmentation and pair runs (own README)
 docs/                            DATA, DECISIONS, OPEN_ISSUES, VALIDATION (numbers behind
                                  each threshold), GLOSSARY, PEOPLE, SERVER (+ access checklist)
-tests/                           smoke test + fixture (unit tests sit next to the code)
+tests/                           smoke test, settings test, fixture (unit tests sit next to the code)
 install.sh, requirements.txt     environment
 pyshim/                          torch/triton workaround for the shared server env
 ```

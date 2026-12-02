@@ -53,6 +53,8 @@ from pathlib import Path
 
 csv.field_size_limit(10 ** 8)
 HERE = Path(__file__).resolve().parent
+POST = HERE.parent / "post"          # the post-chain scripts each shard runs
+REPO = HERE.parents[1]
 KEEP = ["segment_a_id", "segment_b_id", "similarity", "admitted_by", "file_id_a",
         "file_id_b", "parallel_a", "parallel_b", "chain_id"]
 TEXT = {"text_tibetan_a", "text_tibetan_b", "parallel_a", "parallel_b", "core_a", "core_b",
@@ -115,7 +117,7 @@ def _partition_files(job):
 
 
 def load_exclusion(index_path, offsets_path, coverage=0.0):
-    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(POST))
     from seq_exclude import SeqIndex, load_offsets
     return SeqIndex.load(index_path), load_offsets(offsets_path), coverage
 
@@ -217,7 +219,7 @@ def single_thread_env():
 
 
 def align_step(d, args):
-    return (d / "aligned.csv", [args.python, HERE / "zone_align.py", d / "zones" / "zones.csv",
+    return (d / "aligned.csv", [args.python, POST / "zone_align.py", d / "zones" / "zones.csv",
                                 "--embeddings", args.embeddings, "-o", d / "aligned.csv.part"]
             + args.align_args)
 
@@ -264,15 +266,12 @@ def cpu(args):
         # each step writes to <out>.part, renamed when the step succeeds: a killed
         # step never leaves a truncated output that the resume takes as done
         steps = [
-            (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv.part",
+            (d / "ranked.csv", [py, POST / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv.part",
                                 "--embeddings", args.embeddings, "--corpus-stats", args.corpus_stats,
-                                "--band-split", "0.8", "--workers", "1",
-                                # rank only pairs that can form a zone with the settings below
-                                "--zone-filter", "8,3,0.75"]
+                                "--workers", "1", "--zone-filter", args.zone_filter] + args.rank_args
              + (["--stock", args.stock] if args.stock else [])),
-            (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones.part",
-                                         "--gap", "8", "--zone-min", "3", "--anchor", "0.75",
-                                         "--slack", "40", "--tier-a", "0.25", "--tier-b", "0.2"]),
+            (d / "zones" / "zones.csv", [py, POST / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones.part"]
+             + args.zones_args),
         ]
         if not args.skip_align:
             steps.append(align_step(d, args))
@@ -331,7 +330,7 @@ def refine(args):
             return d.name, "ok"
         raw = d / "refined_raw.csv" if args.recut else out
         if not raw.exists():
-            cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
+            cmd = [args.python, POST / "row_refine.py", d / "aligned.csv", "--embeddings",
                    args.embeddings, "-o", str(raw) + ".part", "--idf-pkl", args.corpus_stats] + args.refine_args
             renv = dict(env)
             if gpu_list:                    # row_refine also encodes: spread it over the GPUs
@@ -345,7 +344,7 @@ def refine(args):
             if not has_rows(raw):           # nothing to re-cut
                 raw.replace(out)
                 return d.name, "ok"
-            cmd = [args.python, HERE / "row_recut.py", raw, "-o", str(out) + ".part", "--model", args.model]
+            cmd = [args.python, POST / "row_recut.py", raw, "-o", str(out) + ".part", "--model", args.model]
             if args.offsets and args.corpus:
                 cmd += ["--offsets", args.offsets, "--corpus", args.corpus]
             g = gpu_slots.get()             # the re-cut encodes on a GPU: one slot each
@@ -396,7 +395,7 @@ def fit(args):
     import pickle
     from collections import defaultdict
     from multiprocessing import Pool
-    sys.path.insert(0, str(HERE.parent / "enriching"))
+    sys.path.insert(0, str(REPO / "enriching"))
     from src.enrichers.mapping_type import _ngrams, _tokenize_wylie
     # the statistic depends only on the SET of distinct (file, segment text) keys:
     # collect it per input file in parallel (one csv pass runs at ~18 MB/s, ~4 h for
@@ -441,7 +440,7 @@ def enrich(args):
                                   "encoding": "utf-8"},
                        "enrichers": enrichers}, f, allow_unicode=True)
         rc = subprocess.call([args.python, "-m", "src.cli", "--config", str(cfg)],
-                             cwd=HERE.parent / "enriching", env=env,
+                             cwd=REPO / "enriching", env=env,
                              stdout=open(d / "steps.log", "a"), stderr=subprocess.STDOUT)
         return d.name, "ok" if rc == 0 else "failed"
 
@@ -524,7 +523,7 @@ def merge(args):
 
     excl = None
     if args.exclude_index:
-        sys.path.insert(0, str(HERE))
+        sys.path.insert(0, str(POST))
         from seq_exclude import SeqIndex
         excl = SeqIndex.load(args.exclude_index)
     dropped = Counter()
@@ -656,9 +655,9 @@ def main():
     p.add_argument("--exclude-index", default=None,
                    help="seq_exclude.py index: drop pairs sequence matching already found")
     p.add_argument("--offsets", default=None, help="segment_char_offsets.csv (with --exclude-index)")
-    p.add_argument("--coverage", type=float, default=0.0,
+    p.add_argument("--coverage", type=float, default=0.5,
                    help="with --exclude-index: min share of each side inside surface matches "
-                        "(0 = any overlap, the 2026-10-09 noseq run; the pipeline's surface.coverage is 0.5)")
+                        "(production surface.coverage; 0 = any overlap, the 2026-10-09 noseq run)")
     p = sub.add_parser("fit")
     p.add_argument("pairs", nargs="+")
     p.add_argument("-o", "--output", required=True)
@@ -672,6 +671,9 @@ def main():
     for name in ("cpu", "align", "refine"):
         p = sub.add_parser(name)
         p.add_argument("--workdir", required=True)
+        p.add_argument("--config", required=True,
+                       help="the run's config (ROOT/config.yaml): rank, zones, align, refine and "
+                            "re-cut settings and the encoder come from its post/embedding blocks")
         p.add_argument("--embeddings", required=True)
         p.add_argument("--corpus-stats", required=True)
         p.add_argument("--stock", default=None)
@@ -686,7 +688,8 @@ def main():
                        help="align/refine: shards at a time for the CPU work (0 = --gpu-jobs); "
                             "refine still runs at most --gpu-jobs re-cuts on the GPU at once")
         p.add_argument("--align-args", default="",
-                       help="extra zone_align.py options, one quoted string")
+                       help="extra zone_align.py options (machine settings: --merge-store, "
+                            "--merge-device), one quoted string")
         p.add_argument("--refine-args", default="",
                        help="extra row_refine.py options, one quoted string")
         p.add_argument("--skip-align", action="store_true",
@@ -694,9 +697,7 @@ def main():
         p.add_argument("--no-recut", dest="recut", action="store_false",
                        help="refine: skip row_recut.py after row_refine.py")
         p.add_argument("--recut-args", default="",
-                       help="extra row_recut.py options (--window, --margin, --device), one quoted string")
-        p.add_argument("--model", default="Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2",
-                       help="refine: encoder for row_recut.py")
+                       help="extra row_recut.py options (--device), one quoted string")
         p.add_argument("--offsets", default=None,
                        help="refine: segment_char_offsets.csv, with --corpus gives re-cut char spans")
         p.add_argument("--corpus", default=None, help="refine: EWTS corpus dir for --offsets")
@@ -708,14 +709,25 @@ def main():
     p.add_argument("--offsets", default=None)
     p.add_argument("--exclude-index", default=None,
                    help="drop aligned rows sequence matching already found (needs --offsets)")
-    p.add_argument("--coverage", type=float, default=0.0,
-                   help="with --exclude-index: min share of each side inside surface matches (0 = any overlap)")
+    p.add_argument("--coverage", type=float, default=0.5,
+                   help="with --exclude-index: min share of each side inside surface matches "
+                        "(production surface.coverage; 0 = any overlap)")
     p.add_argument("--jobs", type=int, default=16, help="shard files read in parallel")
     args = ap.parse_args()
     if args.cmd in ("cpu", "align", "refine"):
-        args.align_args = args.align_args.split()
-        args.refine_args = args.refine_args.split()
-        args.recut_args = args.recut_args.split()
+        # method settings from the run's config (configs/production.yaml under corpus.yaml),
+        # built by the same functions run_pipeline.py's post stage uses
+        sys.path.insert(0, str(REPO))
+        import run_pipeline as rp
+        cfg = rp.load_config(Path(args.config))
+        zones = cfg["post"]["zones"]
+        args.zone_filter = f'{zones["gap"]},{zones["zone_min"]},{zones["anchor"]}'  # rank only pairs that can form a zone
+        args.model = rp._model(cfg)
+        args.rank_args = rp.rank_args(cfg)
+        args.zones_args = rp.zones_args(cfg)
+        args.align_args = rp.align_args(cfg) + args.align_args.split()
+        args.refine_args = rp.refine_args(cfg) + args.refine_args.split()
+        args.recut_args = rp.recut_args(cfg) + args.recut_args.split()
     {"partition": partition, "fit": fit, "cpu": cpu, "align": align, "refine": refine, "enrich": enrich,
      "merge": merge}[args.cmd](args)
     return 0

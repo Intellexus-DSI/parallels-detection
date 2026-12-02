@@ -25,8 +25,8 @@ from collections import defaultdict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
-from paths import REPO, SKT_HOME  # noqa: E402
-OUT = os.path.join(SKT_HOME, "out")
+from paths import REPO, SKT_OUT  # noqa: E402
+OUT = SKT_OUT
 EMB = os.path.join(OUT, "emb")
 PAR2 = os.path.join(OUT, "parallels_kv_akvy")
 STORE2 = os.path.join(PAR2, "stores")
@@ -116,7 +116,7 @@ def run_rank_and_regions(band_split=0.80):
         PAR2, "pairs_semantic.csv")
     # Standing (Goody, 2026-09-15): always the fast surrogate ranker.
     subprocess.run(
-        [PY, os.path.join(REPO, "scripts", "fast_pair_rank.py"),
+        [PY, os.path.join(REPO, "scripts", "post", "fast_pair_rank.py"),
          pairs_in, "-o", ranked,
          "--embeddings", STORE2,
          "--corpus-stats", os.path.join(PAR2, "corpus_stats.pkl"),
@@ -125,10 +125,10 @@ def run_rank_and_regions(band_split=0.80):
         check=True)
     hubbed = os.path.join(PAR2, "pairs_semantic_ranked_hubfiltered.csv")
     subprocess.run(
-        [PY, os.path.join(REPO, "scripts", "hub_filter.py"), ranked,
+        [PY, os.path.join(REPO, "scripts", "legacy", "hub_filter.py"), ranked,
          "-o", hubbed], check=True)
     subprocess.run(
-        [PY, os.path.join(REPO, "scripts", "make_region_deliverables.py"),
+        [PY, os.path.join(REPO, "scripts", "legacy", "make_region_deliverables.py"),
          hubbed, "-o", os.path.join(PAR2, SLUG + "_semantic"),
          "--title", TITLE + " — Qwen3-Embedding-8B semantic tier"],
         check=True)

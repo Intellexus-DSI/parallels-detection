@@ -3,7 +3,7 @@ import csv
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "post"))
 from add_char_offsets import boundary_mask, cmd_build, snap_span  # noqa: E402
 
 

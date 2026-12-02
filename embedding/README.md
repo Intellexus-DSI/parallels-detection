@@ -17,11 +17,11 @@ In `embedding/output/embeddings_by_line/`:
 
 ### Via Pipeline (from project root)
 
-The `run_pipeline.py` and `pipeline_config.yaml` files are located in the **project root directory** (not in this folder).
+`run_pipeline.py` is in the **project root directory** and the configs in `configs/` (not in this folder); the settings are in `configs/production.yaml`.
 
 ```bash
 cd /path/to/parallels-detection
-python run_pipeline.py --config pipeline_config.yaml --stage embedding
+python run_pipeline.py --config configs/pair_study.yaml --stage embedding
 ```
 
 ### Standalone (from this directory)
@@ -57,7 +57,7 @@ python -m embedding.cli \
     --mode per_line
 ```
 
-## Configuration (in ../pipeline_config.yaml)
+## Configuration (in ../configs/production.yaml; a job config overrides it)
 
 ```yaml
 embedding:

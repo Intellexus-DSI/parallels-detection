@@ -628,7 +628,7 @@ def main():
     ap.add_argument("--merge-batch-size", type=int, default=64)
     ap.add_argument("--merge-store", action="store_true",
                     help="read merged-segment embeddings from the stores' line_*_bigrams.npy "
-                         "(scripts/embed_bigrams.py) instead of encoding them; texts without "
+                         "(scripts/corpus_run/embed_bigrams.py) instead of encoding them; texts without "
                          "the file are still encoded")
     args = ap.parse_args()
 

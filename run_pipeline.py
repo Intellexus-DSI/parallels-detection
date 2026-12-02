@@ -31,7 +31,7 @@ import yaml
 
 def _cfg(config: dict, key: str) -> dict:
     """A config block as a dict. A block holding only comments loads as None
-    (pipeline_config.yaml's char_offsets:), so .get(key, {}) is not enough."""
+    (a job config's char_offsets:), so .get(key, {}) is not enough."""
     return config.get(key) or {}
 
 def use_pyshim(root_dir: Path) -> None:
@@ -89,11 +89,11 @@ def run_segmentation(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "segmenter.cli", "segment",
         "--input", str(input_file),
         "--output", str(output_dir),
-        "--engine", seg_config.get("engine", "regex"),
-        "--min-syllables", str(seg_config.get("min_syllables", 4)),
+        "--engine", seg_config["engine"],
+        "--min-syllables", str(seg_config["min_syllables"]),
     ]
 
-    if seg_config.get("use_overlapping", True):
+    if seg_config["use_overlapping"]:
         cmd.append("--overlapping")
         if seg_config.get("overlap_max_atoms"):
             cmd.extend(["--max-atoms", str(seg_config["overlap_max_atoms"])])
@@ -106,10 +106,10 @@ def run_segmentation(config: dict, root_dir: Path) -> int:
         if seg_config.get("max_words") is not None:
             cmd.extend(["--max-words", str(seg_config["max_words"])])
     
-    if seg_config.get("remove_spaces", False):
+    if seg_config["remove_spaces"]:
         cmd.append("--remove-spaces")
 
-    workers = seg_config.get("workers", 1)
+    workers = seg_config["workers"]
     if workers > 1:
         cmd.extend(["--workers", str(workers)])
 
@@ -137,9 +137,9 @@ def run_embedding(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "embedding.cli",
         "--input-dir", str(input_dir),
         "--output-dir", str(output_dir),
-        "--model", emb_config.get("model", DEFAULT_EMBED_MODEL),
-        "--batch-size", str(emb_config.get("batch_size", 32)),
-        "--mode", emb_config.get("mode", "per_line"),
+        "--model", emb_config["model"],
+        "--batch-size", str(emb_config["batch_size"]),
+        "--mode", emb_config["mode"],
     ]
 
     if emb_config.get("text_column"):
@@ -175,41 +175,41 @@ def run_detection(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "src.cli",
         "--data-dir", str(data_dir),
         "--output", str(output_path),
-        "--threshold", str(det_config.get("threshold", 0.85)),
-        "--batch-size", str(det_config.get("batch_size", 5)),
-        "--strategy", det_config.get("strategy", "threshold"),
-        "--k", str(det_config.get("k", 10)),
-        "--format", det_config.get("format", "csv"),
+        "--threshold", str(det_config["threshold"]),
+        "--batch-size", str(det_config["batch_size"]),
+        "--strategy", det_config["strategy"],
+        "--k", str(det_config["k"]),
+        "--format", det_config["format"],
     ]
 
     if det_config.get("device"):
         cmd.extend(["--device", det_config["device"]])
 
-    if det_config.get("max_lines_per_file", 0) > 0:
+    if det_config["max_lines_per_file"] > 0:
         cmd.extend(["--max-lines-per-file", str(det_config["max_lines_per_file"])])
 
     if det_config.get("skip_identical"):
         cmd.append("--skip-identical")
 
-    if det_config.get("max_matches_per_segment", 0) > 0:
+    if det_config["max_matches_per_segment"] > 0:
         cmd.extend(["--max-matches-per-segment", str(det_config["max_matches_per_segment"])])
 
-    if det_config.get("matches_per_file_pair", 0) > 0:
+    if det_config["matches_per_file_pair"] > 0:
         cmd.extend(["--matches-per-file-pair", str(det_config["matches_per_file_pair"])])
 
-    if det_config.get("min_norm_lev", 0.0) > 0.0:
+    if det_config["min_norm_lev"] > 0.0:
         cmd.extend(["--min-norm-lev", str(det_config["min_norm_lev"])])
 
-    if det_config.get("min_match_syl", 0) > 0:
+    if det_config["min_match_syl"] > 0:
         cmd.extend(["--min-match-syl", str(det_config["min_match_syl"])])
 
-    if det_config.get("min_match_syl_verse", 0) > 0:
+    if det_config["min_match_syl_verse"] > 0:
         cmd.extend(["--min-match-syl-verse", str(det_config["min_match_syl_verse"])])
 
-    if det_config.get("formulaic_max_files", 0) > 0:
+    if det_config["formulaic_max_files"] > 0:
         cmd.extend(["--formulaic-max-files", str(det_config["formulaic_max_files"])])
 
-    if det_config.get("long_min_syl", 0) > 0:
+    if det_config["long_min_syl"] > 0:
         if det_config.get("long_threshold") is None:
             logging.error(
                 "detection.long_min_syl is set but detection.long_threshold is not; "
@@ -218,7 +218,7 @@ def run_detection(config: dict, root_dir: Path) -> int:
         cmd.extend(["--long-min-syl", str(det_config["long_min_syl"]),
                     "--long-threshold", str(det_config["long_threshold"])])
 
-    if det_config.get("verse_prose_threshold", 0.0) > 0.0:
+    if det_config["verse_prose_threshold"] > 0.0:
         cmd.extend(["--verse-prose-threshold", str(det_config["verse_prose_threshold"])])
 
     return run_command(cmd, cwd=root_dir / "detection")
@@ -229,6 +229,128 @@ DEFAULT_EMBED_MODEL = "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
 # Production runs load offline from a cache at this commit; check_encoder_revision warns
 # when a run would load anything else (e.g. a fresh download after the HF repo changed).
 PINNED_ENCODER_REVISIONS = {DEFAULT_EMBED_MODEL: "4565cce1c0ec1185b8829f1c28396aac42aa05e2"}
+
+
+# ---- settings: one source (configs/production.yaml) --------------------------------
+PRODUCTION_CONFIG = Path(__file__).resolve().parent / "configs" / "production.yaml"
+
+
+def read_config_file(path: Path) -> dict:
+    """A YAML config with ${VAR} in its values filled in from the environment (comments
+    are not touched); an unset one is an error."""
+    unset = set()
+
+    def expand(v):
+        if isinstance(v, dict):
+            return {k: expand(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [expand(x) for x in v]
+        if isinstance(v, str):
+            v = os.path.expandvars(v)
+            unset.update(re.findall(r"\$\{(\w+)\}", v))
+        return v
+
+    config = expand(yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})
+    if unset:
+        raise ValueError(f"set these environment variables used in {path}: {', '.join(sorted(unset))}")
+    return config
+
+
+def merge_config(base: dict, over: dict) -> dict:
+    """over on top of base: blocks merge key by key, anything else (lists too) replaces.
+    A block left empty in `over` (only comments) keeps base's block."""
+    out = dict(base)
+    for k, v in (over or {}).items():
+        if isinstance(out.get(k), dict) and (isinstance(v, dict) or v is None):
+            out[k] = merge_config(out[k], v or {})
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(path: Path) -> dict:
+    """A job config read on top of configs/production.yaml: every value it does not
+    set is the production value."""
+    production = read_config_file(PRODUCTION_CONFIG)
+    if Path(path).resolve() == PRODUCTION_CONFIG:
+        return production
+    return merge_config(production, read_config_file(path))
+
+
+def _model(config: dict) -> str:
+    return config["embedding"]["model"]
+
+
+def boost_args(config: dict) -> list:
+    """Method flags of detection/src/boost.py (chaining with the detection gates)."""
+    det, boost = config["detection"], config["boost"]
+    return ["--chain-threshold", str(boost["chain_threshold"]),
+            "--window-threshold", str(boost["window_threshold"]),
+            "--threshold", str(det["threshold"]),
+            "--min-norm-lev", str(det["min_norm_lev"]),
+            "--min-match-syl", str(det["min_match_syl"]),
+            "--min-match-syl-verse", str(det["min_match_syl_verse"]),
+            "--formulaic-max-files", str(det["formulaic_max_files"]),
+            "--model", _model(config)]
+
+
+def rank_args(config: dict) -> list:
+    """Method flags of scripts/post/fast_pair_rank.py."""
+    return ["--band-split", str(config["post"]["rank"]["band_split"])]
+
+
+def zones_args(config: dict) -> list:
+    """Method flags of scripts/post/anchored_zones.py."""
+    z = config["post"]["zones"]
+    return ["--gap", str(z["gap"]), "--zone-min", str(z["zone_min"]), "--anchor", str(z["anchor"]),
+            "--slack", str(z["slack"]), "--tier-a", str(z["tier_a"]), "--tier-b", str(z["tier_b"])]
+
+
+def align_args(config: dict) -> list:
+    """Method flags of scripts/post/zone_align.py."""
+    a = config["post"]["align"]
+    args = ["--tau", str(a["tau"]), "--min-norm-lev", str(a["min_norm_lev"]),
+            "--min-zone-strength", str(a["min_zone_strength"]),
+            "--keep-top-zones", str(a["keep_top_zones"]),
+            "--min-zone-excl", str(a["min_zone_excl"]), "--lemma-run", str(a["lemma_run"]),
+            "--max-vocab-overlap", str(a["max_vocab_overlap"]),
+            "--local-dedup-window", str(a["local_dedup_window"]),
+            "--gate-mode", str(a["gate_mode"]), "--merge-mode", str(a["merge_mode"]),
+            "--merge-pen", str(a["merge_pen"]), "--merge-pen2", str(a["merge_pen2"]),
+            "--fill-floor", str(a["fill_floor"]), "--merge-model", _model(config)]
+    if not a["merge_beads"]:
+        args.append("--no-merge-beads")
+    return args
+
+
+def refine_args(config: dict) -> list:
+    """Method flags of scripts/post/row_refine.py."""
+    r = config["post"]["refine"]
+    args = ["--core-cos", str(r["core_cos"]), "--fill-cos", str(r["fill_cos"]),
+            "--anchor-weight", str(r["anchor_weight"]), "--link-cos", str(r["link_cos"]),
+            "--link-margin", str(r["link_margin"]), "--completion-max-syl", str(r["completion_max_syl"])]
+    if not r["completion"]:
+        args.append("--no-completion")
+    return args
+
+
+def recut_args(config: dict) -> list:
+    """Method flags of scripts/post/row_recut.py."""
+    r = config["post"]["recut"]
+    return ["--window", str(r["window"]), "--margin", str(r["margin"]), "--min-syl", str(r["min_syl"])]
+
+
+STEP_ARGS = {"boost": boost_args, "rank": rank_args, "zones": zones_args, "align": align_args,
+             "refine": refine_args, "recut": recut_args}
+
+
+def config_value(config: dict, dotted: str):
+    node = config
+    for k in dotted.split("."):
+        if not isinstance(node, dict) or k not in node:
+            raise KeyError(dotted)
+        node = node[k]
+    return node
 
 
 def check_encoder_revision(model: str) -> None:
@@ -351,16 +473,7 @@ def run_boost(config: dict, root_dir: Path) -> int:
         "--data-dir", str(data_dir),
         "--input", str(det_out),
         "--output", str(out_path),
-        "--chain-threshold", str(boost_config.get("chain_threshold", 0.73)),
-        "--window-threshold", str(boost_config.get("window_threshold", 0.0)),
-        "--threshold", str(det_config.get("threshold", 0.85)),
-        # Unset = gate off, matching run_detection's treatment of the same keys
-        "--min-norm-lev", str(det_config.get("min_norm_lev", 0.0)),
-        "--min-match-syl", str(det_config.get("min_match_syl", 0)),
-        "--min-match-syl-verse", str(det_config.get("min_match_syl_verse", 0)),
-        "--formulaic-max-files", str(det_config.get("formulaic_max_files", 0)),
-        "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL),
-    ]
+    ] + boost_args(config)
     if det_config.get("device"):
         cmd.extend(["--device", det_config["device"]])
     if boost_config.get("devices"):
@@ -390,9 +503,9 @@ def run_core_trim(config: dict, root_dir: Path) -> int:
         python_exe, "-m", "src.core_trim2",
         "--input", str(in_path),
         "--output", str(out_path),
-        "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL),
-        "--line-floor", str(trim_config.get("line_floor", 0.55)),
-        "--batch-size", str(trim_config.get("batch_size", 256)),
+        "--model", _model(config),
+        "--line-floor", str(trim_config["line_floor"]),
+        "--batch-size", str(trim_config["batch_size"]),
     ]
     # Optional core_trim2 joint-alignment knobs; module defaults apply when unset.
     for cfg_key, flag in [
@@ -412,21 +525,37 @@ def run_core_trim(config: dict, root_dir: Path) -> int:
 
 def _surface_config(config: dict) -> dict:
     """The `surface:` block (the surface-level channel). ALWAYS ON unless
-    surface.enabled is false. The pre-2026-11 opt-in block post.surface_dedup is
-    still honoured, with a warning, as method "containment"."""
+    surface.enabled is false."""
     surf = dict(config.get("surface") or {})
-    legacy = _cfg(config, "post").get("surface_dedup")
-    if legacy and not config.get("surface"):
-        logging.warning("post.surface_dedup is deprecated: move it to a top-level 'surface:' block")
-        surf = {"enabled": legacy.get("enabled", False), "corpus_dir": legacy.get("corpus_dir"),
-                "seq_config": legacy.get("seq_config"), "method": "containment",
-                "containment": legacy.get("containment", 0.5),
-                "matches_csv": None if legacy.get("run_sequence_matching") else legacy.get("surface")}
     surf.setdefault("enabled", True)
-    surf.setdefault("method", "offsets")
     surf.setdefault("coverage", 0.5)
-    surf.setdefault("containment", 0.5)
     return surf
+
+
+# Settings retired in the 2026-12 handover clean-up (measured as no help, off in
+# production). The code is in git history: `git log --all -- <file>`.
+RETIRED = [
+    (("post", "symmetric_cap", "enabled"), "post.symmetric_cap (scripts/symmetric_cap.py)"),
+    (("post", "blacklist", "enabled"), "post.blacklist (scripts/build_blacklist.py, blacklist_filter.py)"),
+    (("post", "surface_dedup", "enabled"), "post.surface_dedup (now the top-level surface: block)"),
+    (("regions", "enabled"), "the regions stage (detection/src/regions.py)"),
+    (("families", "enabled"), "the families stage (detection/src/families.py)"),
+]
+
+
+def check_retired(config: dict) -> list:
+    """Names of retired features the config still switches on."""
+    found = []
+    for keys, name in RETIRED:
+        node = config
+        for k in keys:
+            node = node.get(k) if isinstance(node, dict) else None
+        if node:
+            found.append(name)
+    method = (config.get("surface") or {}).get("method", "offsets")
+    if method != "offsets":
+        found.append(f"surface.method: {method} (only 'offsets' remains; containment was scripts/surface_dedup.py)")
+    return found
 
 
 def _surface_corpus_dir(config: dict, root_dir: Path):
@@ -443,7 +572,7 @@ def _segments_csv(config: dict, root_dir: Path) -> Path:
     co_config = _cfg(config, "char_offsets")
     seg_config = _cfg(config, "segmentation")
     # Same default as run_segmentation, so both stages agree when the key is omitted
-    mode = "overlapping" if seg_config.get("use_overlapping", True) else "exclusive"
+    mode = "overlapping" if seg_config["use_overlapping"] else "exclusive"
     if co_config.get("segments_csv"):
         return root_dir / co_config["segments_csv"]
     seg_out = Path(seg_config.get("output_dir", "segmentation/output"))
@@ -453,7 +582,7 @@ def _segments_csv(config: dict, root_dir: Path) -> Path:
 
 
 def _build_offsets_lookup(config: dict, root_dir: Path, corpus_dir: Path, lookup: Path) -> int:
-    """segment_uid -> (file, start, end) via scripts/add_char_offsets.py build; reused
+    """segment_uid -> (file, start, end) via scripts/post/add_char_offsets.py build; reused
     when the lookup is newer than the segments CSV."""
     segments_csv = _segments_csv(config, root_dir)
     if not segments_csv.exists():
@@ -463,7 +592,7 @@ def _build_offsets_lookup(config: dict, root_dir: Path, corpus_dir: Path, lookup
         logging.info(f"Reusing segment offsets lookup {lookup}")
         return 0
     lookup.parent.mkdir(parents=True, exist_ok=True)
-    return run_command([sys.executable, str(root_dir / "scripts" / "add_char_offsets.py"), "build",
+    return run_command([sys.executable, str(root_dir / "scripts" / "post" / "add_char_offsets.py"), "build",
                         "--segments", str(segments_csv), "--corpus", str(corpus_dir),
                         "--out", str(lookup)])
 
@@ -514,18 +643,10 @@ def _surface_filter(config: dict, root_dir: Path, in_csv: Path, out_csv: Path,
     """Route the rows of in_csv that the surface channel already found to removed_csv
     and keep the rest in out_csv. method "offsets": both sides' char spans lie inside
     surface matches of the same text pair (surface.coverage = min share of each side;
-    0 = any overlap, the corpus-run / platform rule). method "containment": the older
-    3-gram text rule (scripts/surface_dedup.py)."""
+    0 = any overlap, the October 2026 platform rule)."""
     surf = _surface_config(config)
     python_exe = get_python_executable(root_dir)
-    scripts = root_dir / "scripts"
-    if surf["method"] == "containment":
-        if removed_csv is not None and Path(removed_csv).exists():
-            Path(removed_csv).unlink()      # surface_dedup.py writes no removed rows: never leave a stale one
-            logging.warning(f"surface method containment: routed rows are dropped, not written to {removed_csv}")
-        return run_command([python_exe, str(scripts / "surface_dedup.py"), str(in_csv),
-                            str(surface_csv), "-o", str(out_csv),
-                            "--containment", str(surf["containment"])], cwd=root_dir)
+    scripts = root_dir / "scripts" / "post"
     corpus_dir = _surface_corpus_dir(config, root_dir)
     if corpus_dir is None or not corpus_dir.is_dir():
         logging.error("surface: corpus_dir (EWTS .txt files) is needed for method offsets")
@@ -645,20 +766,20 @@ def run_surface_channel(config: dict, root_dir: Path, pairs_path: Path) -> Path:
 
 def run_post(config: dict, root_dir: Path) -> int:
     """Post-pipeline precision chain (deck slides 5, 17-23), each step optional:
-    symmetric cap -> stock blacklist -> rank -> anchored zones -> in-order
+    rank -> anchored zones -> in-order
     alignment inside zones -> row refinement (aligned.csv / aligned_refined.csv,
     the reading unit) -> the surface rule once more on the rows (the surface
     stage already removed covered PAIRS; alignment re-scores every segment pair
     inside a zone, so rows can land on covered pairs again).
 
     Each step reads the previous step's CSV and writes a derived file next to
-    it (_capped, _dedup, _blf, _ranked; zones into <stem>_zones/). The hub
+    it (_ranked; zones into <stem>_zones/). The hub
     filter runs INSIDE anchored_zones (zone finding only): as a standalone
     step it cut D829<->D106 gold 29 -> 19/46 (dense true parallels look
     hub-like), so it is deliberately not a chain step.
     """
     logging.info("=" * 60)
-    logging.info("STAGE 3d: POST (cap / blacklist / rank / zones / align / refine)")
+    logging.info("STAGE 3d: POST (rank / zones / align / refine / re-cut)")
     logging.info("=" * 60)
 
     det_config = _cfg(config, "detection")
@@ -678,7 +799,7 @@ def run_post(config: dict, root_dir: Path) -> int:
         logging.error(f"Post input not found: {path}")
         return 1
     python_exe = get_python_executable(root_dir)
-    scripts = root_dir / "scripts"
+    scripts = root_dir / "scripts" / "post"
     data_dir = root_dir / det_config.get("data_dir", "embedding/output/embeddings_by_line")
 
     def step(name, suffix, args):
@@ -690,46 +811,24 @@ def run_post(config: dict, root_dir: Path) -> int:
             path = out
         return rc
 
-    cap = post.get("symmetric_cap", {})
-    if cap.get("enabled", False):
-        rc = step("symmetric_cap.py", "_capped",
-                  ["--query-cap", str(cap.get("query_cap", 10)),
-                   "--target-cap", str(cap.get("target_cap", 10))])
-        if rc:
-            return rc
-
-    bl = post.get("blacklist", {})
-    if bl.get("enabled", False):
-        counts = root_dir / bl["counts"] if bl.get("counts") else path.parent / "blacklist.pkl"
-        if not counts.exists():
-            rc = run_command([python_exe, str(scripts / "build_blacklist.py"), str(data_dir),
-                              "-o", str(counts)], cwd=root_dir)
-            if rc:
-                return rc
-        rc = step("blacklist_filter.py", "_blf",
-                  ["--counts", str(counts), "--min-files", str(bl.get("min_files", 5))])
-        if rc:
-            return rc
-
     rank = dict(post.get("rank", {}))
     if rank.get("enabled", False):
         if not rank.get("corpus_stats"):
             logging.error("post.rank needs corpus_stats (IDF pickle, or \"auto\")")
             return 1
         if rank["corpus_stats"] == "auto":
-            # Statistics of this run's own texts (scripts/build_corpus_stats.py). Fine for a
+            # Statistics of this run's own texts (scripts/inputs/build_corpus_stats.py). Fine for a
             # small study or a smoke test; production uses corpus-wide statistics.
             auto = data_dir.parent / "corpus_stats.pkl"
             if not auto.exists():
-                rc = run_command([python_exe, str(scripts / "build_corpus_stats.py"), str(data_dir),
+                rc = run_command([python_exe, str(root_dir / "scripts" / "inputs" / "build_corpus_stats.py"), str(data_dir),
                                   "-o", str(auto)], cwd=root_dir)
                 if rc:
                     return rc
             rank["corpus_stats"] = str(auto.resolve())
         args = ["--embeddings", str(data_dir),
                 "--corpus-stats", str(root_dir / rank["corpus_stats"]),
-                "--band-split", str(rank.get("band_split", 0.80)),
-                "--workers", str(rank.get("workers", 8))]
+                "--workers", str(rank["workers"])] + rank_args(config)
         if rank.get("stock"):
             args += ["--stock", str(root_dir / rank["stock"])]
         rc = step("fast_pair_rank.py", "_ranked", args)
@@ -741,12 +840,7 @@ def run_post(config: dict, root_dir: Path) -> int:
         outdir = path.with_name(path.stem + "_zones")
         rc = run_command([python_exe, str(scripts / "anchored_zones.py"), str(path),
                           "-o", str(outdir),
-                          "--gap", str(zones.get("gap", 8)),
-                          "--zone-min", str(zones.get("zone_min", 3)),
-                          "--anchor", str(zones.get("anchor", 0.75)),
-                          "--slack", str(zones.get("slack", 40)),
-                          "--tier-a", str(zones.get("tier_a", 0.25)),
-                          "--tier-b", str(zones.get("tier_b", 0.20))], cwd=root_dir)
+                          ] + zones_args(config), cwd=root_dir)
         if rc:
             return rc
         logging.info(f"Zones written to {outdir}")
@@ -755,24 +849,7 @@ def run_post(config: dict, root_dir: Path) -> int:
             align_cmd = [python_exe, str(scripts / "zone_align.py"),
                          str(outdir / "zones.csv"), "--embeddings", str(data_dir),
                          "-o", str(outdir / "aligned.csv"),
-                         "--tau", str(align.get("tau", 0.65)),
-                         "--min-norm-lev", str(align.get("min_norm_lev", 0.55)),
-                         "--min-zone-strength", str(align.get("min_zone_strength", 0.25)),
-                         "--keep-top-zones", str(align.get("keep_top_zones", 5)),
-                         "--min-zone-excl", str(align.get("min_zone_excl", 0.2)),
-                         "--lemma-run", str(align.get("lemma_run", 5)),
-                         "--max-vocab-overlap", str(align.get("max_vocab_overlap", 0.6)),
-                         "--local-dedup-window", str(align.get("local_dedup_window", 30)),
-                         "--merge-model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL)]
-            # merged beads: two adjacent segments read as one where the texts'
-            # segment boundaries are out of phase (on unless merge_beads: false)
-            if not align.get("merge_beads", True):
-                align_cmd.append("--no-merge-beads")
-            for cfg_key, flag in [("merge_pen", "--merge-pen"), ("merge_pen2", "--merge-pen2"),
-                                  ("merge_mode", "--merge-mode"), ("gate_mode", "--gate-mode"),
-                                  ("fill_floor", "--fill-floor")]:
-                if align.get(cfg_key) is not None:
-                    align_cmd.extend([flag, str(align[cfg_key])])
+                         ] + align_args(config)
             if det_config.get("device"):
                 align_cmd.extend(["--merge-device", det_config["device"]])
             rc = run_command(align_cmd, cwd=root_dir)
@@ -784,18 +861,10 @@ def run_post(config: dict, root_dir: Path) -> int:
                 # line-level cores, cross-row links, sentence completion
                 cmd = [python_exe, str(scripts / "row_refine.py"), str(outdir / "aligned.csv"),
                        "--embeddings", str(data_dir), "-o", str(outdir / "aligned_refined.csv"),
-                       "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL)]
-                for cfg_key, flag in [("core_cos", "--core-cos"), ("fill_cos", "--fill-cos"),
-                                      ("anchor_weight", "--anchor-weight"),
-                                      ("link_cos", "--link-cos"), ("link_margin", "--link-margin"),
-                                      ("completion_max_syl", "--completion-max-syl")]:
-                    if refine.get(cfg_key) is not None:
-                        cmd.extend([flag, str(refine[cfg_key])])
+                       "--model", _model(config)] + refine_args(config)
                 idf_pkl = refine.get("idf_pkl", rank.get("corpus_stats"))
                 if idf_pkl:
                     cmd.extend(["--idf-pkl", str(root_dir / idf_pkl)])
-                if not refine.get("completion", True):
-                    cmd.append("--no-completion")
                 if det_config.get("device"):
                     cmd.extend(["--device", det_config["device"]])
                 rc = run_command(cmd, cwd=root_dir)
@@ -808,11 +877,7 @@ def run_post(config: dict, root_dir: Path) -> int:
                 # both texts break (segment cuts of two translations are out of
                 # phase); rows keep their segments, recut_* columns carry the text
                 cmd = [python_exe, str(scripts / "row_recut.py"), str(rows_path), "-o", str(rows_path),
-                       "--model", _cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL)]
-                for cfg_key, flag in [("window", "--window"), ("margin", "--margin"),
-                                      ("min_syl", "--min-syl")]:
-                    if recut.get(cfg_key) is not None:
-                        cmd.extend([flag, str(recut[cfg_key])])
+                       "--model", _model(config)] + recut_args(config)
                 if det_config.get("device"):
                     cmd.extend(["--device", det_config["device"]])
                 corpus_dir = _surface_corpus_dir(config, root_dir)
@@ -851,60 +916,6 @@ def run_post(config: dict, root_dir: Path) -> int:
     return 0
 
 
-def run_regions(config: dict, root_dir: Path) -> int:
-    """Aggregate segment matches into passage-level region pairs."""
-    logging.info("=" * 60)
-    logging.info("STAGE 3d: REGIONS (passage aggregation)")
-    logging.info("=" * 60)
-
-    reg_config = _cfg(config, "regions")
-    in_path = resolve_detection_input(config, root_dir, through=("boost", "surface"))
-    out_path = _derived_path(in_path, "_regions")
-
-    if not in_path.exists():
-        logging.error(f"Regions input not found: {in_path}")
-        return 1
-
-    python_exe = get_python_executable(root_dir)
-    cmd = [
-        python_exe, "-m", "src.regions",
-        "--input", str(in_path),
-        "--output", str(out_path),
-        "--gap", str(reg_config.get("gap", 3)),
-        "--min-matches", str(reg_config.get("min_matches", 1)),
-    ]
-    if reg_config.get("segments_dir"):
-        cmd.extend(["--segments-dir", str(root_dir / reg_config["segments_dir"])])
-    return run_command(cmd, cwd=root_dir / "detection")
-
-
-def run_families(config: dict, root_dir: Path) -> int:
-    """Group matches into passage families (post-enriching output layer)."""
-    logging.info("=" * 60)
-    logging.info("STAGE 5: FAMILIES")
-    logging.info("=" * 60)
-
-    fam_config = _cfg(config, "families")
-    enr_out = resolve_enriched_output(config, root_dir)
-    if not enr_out.exists():
-        logging.error(f"Enriched output not found: {enr_out}")
-        return 1
-    out_path = Path(str(enr_out).replace(".csv", "_families.csv"))
-    summary = Path(str(enr_out).replace(".csv", "_families_summary.csv"))
-
-    python_exe = get_python_executable(root_dir)
-    cmd = [
-        python_exe, "-m", "src.families",
-        "--input", str(enr_out),
-        "--output", str(out_path),
-        "--summary", str(summary),
-        "--edge-min-sim", str(fam_config.get("edge_min_sim", 0.90)),
-        "--encoding", _cfg(config, "enriching").get("output", {}).get(
-            "encoding", "utf-16-le"),
-    ]
-    return run_command(cmd, cwd=root_dir / "detection")
-
-
 def run_char_offsets(config: dict, root_dir: Path) -> int:
     """Append sequence-matching-style char offsets to the enriched output.
 
@@ -940,7 +951,7 @@ def run_char_offsets(config: dict, root_dir: Path) -> int:
         out_path = root_dir / out_path
     encoding = _cfg(config, "enriching").get("output", {}).get("encoding", "utf-16-le")
 
-    script = root_dir / "scripts" / "add_char_offsets.py"
+    script = root_dir / "scripts" / "post" / "add_char_offsets.py"
     exit_code = _build_offsets_lookup(config, root_dir, corpus_dir, lookup)
     if exit_code != 0:
         return exit_code
@@ -1107,30 +1118,41 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python run_pipeline.py --config pipeline_config.yaml
-  python run_pipeline.py --config pipeline_config.yaml --stage segmentation
-  python run_pipeline.py --config pipeline_config.yaml --stage embedding
-  python run_pipeline.py --config pipeline_config.yaml --stage detection
-  python run_pipeline.py --config pipeline_config.yaml --stage enriching
+  python run_pipeline.py --config configs/pair_study.yaml
+  python run_pipeline.py --config configs/pair_study.yaml --stage post
+  python run_pipeline.py --config configs/pair_study.yaml --skip core_trim
+  python run_pipeline.py --config my_study.yaml --print-config   # the values a run will use
         """,
     )
 
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path("pipeline_config.yaml"),
-        help="Path to pipeline configuration (default: pipeline_config.yaml)",
+        default=Path("configs/pair_study.yaml"),
+        help="job config, read on top of configs/production.yaml (default: configs/pair_study.yaml)",
     )
     parser.add_argument(
         "--stage",
-        choices=["segmentation", "embedding", "detection", "boost", "surface", "core_trim", "post", "regions", "enriching", "char_offsets", "families"],
+        choices=["segmentation", "embedding", "detection", "boost", "surface", "core_trim", "post", "enriching", "char_offsets"],
         help="Run only this stage",
     )
     parser.add_argument(
         "--skip",
         action="append",
-        choices=["segmentation", "embedding", "detection", "boost", "surface", "core_trim", "post", "regions", "enriching", "char_offsets", "families"],
+        choices=["segmentation", "embedding", "detection", "boost", "surface", "core_trim", "post", "enriching", "char_offsets"],
         help="Skip this stage (can be repeated)",
+    )
+    parser.add_argument(
+        "--print-config", action="store_true",
+        help="print the full config (job config on top of production.yaml) and exit",
+    )
+    parser.add_argument(
+        "--print-args", choices=sorted(STEP_ARGS),
+        help="print one step's method flags from the config and exit (used by run_corpus.sh)",
+    )
+    parser.add_argument(
+        "--get", metavar="KEY",
+        help="print one config value (dotted key, e.g. surface.coverage) and exit",
     )
     parser.add_argument(
         "--verbose", "-v",
@@ -1151,23 +1173,36 @@ Examples:
         logging.error(f"Configuration file not found: {config_path}")
         return 1
 
-    with open(config_path, "r", encoding="utf-8") as f:
-        text = os.path.expandvars(f.read())     # ${PARALLELS_DATA_ROOT}, ${RUN_DIR}, ...
-    unset = sorted(set(re.findall(r"\$\{(\w+)\}", text)))
-    if unset:
-        logging.error("Set these environment variables used in %s: %s", config_path, ", ".join(unset))
+    try:
+        config = load_config(config_path)
+    except ValueError as e:
+        logging.error(str(e))
         return 1
-    config = yaml.safe_load(text)
+    retired = check_retired(config)
+    if retired:
+        logging.error("Retired in the 2026-12 clean-up (code in git history), switch off: %s",
+                      "; ".join(retired))
+        return 1
+    if args.print_config:
+        sys.stdout.write(yaml.safe_dump(config, sort_keys=False, allow_unicode=True, width=100))
+        return 0
+    if args.print_args:
+        print(" ".join(STEP_ARGS[args.print_args](config)))
+        return 0
+    if args.get:
+        value = config_value(config, args.get)
+        print(value if not isinstance(value, (dict, list)) else yaml.safe_dump(value).strip())
+        return 0
 
     logging.info(f"Loaded configuration from: {config_path}")
-    check_encoder_revision(_cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL))
+    check_encoder_revision(_model(config))
 
     # Determine which stages to run
     skip_stages = set(args.skip or [])
     if args.stage:
         stages = [args.stage]
     else:
-        stages = ["segmentation", "embedding", "detection", "boost", "surface", "core_trim", "post", "regions", "enriching", "char_offsets", "families"]
+        stages = ["segmentation", "embedding", "detection", "boost", "surface", "core_trim", "post", "enriching", "char_offsets"]
     stages = [s for s in stages if s not in skip_stages]
 
     logging.info(f"Running stages: {', '.join(stages)}")
@@ -1203,16 +1238,6 @@ Examples:
                 logging.info("Post stage disabled in config; skipping")
                 continue
             exit_code = run_post(config, root_dir)
-        elif stage == "regions":
-            if not _cfg(config, "regions").get("enabled", False):
-                logging.info("Regions stage disabled in config; skipping")
-                continue
-            exit_code = run_regions(config, root_dir)
-        elif stage == "families":
-            if not _cfg(config, "families").get("enabled", False):
-                logging.info("Families stage disabled in config; skipping")
-                continue
-            exit_code = run_families(config, root_dir)
         elif stage == "detection":
             exit_code = run_detection(config, root_dir)
             if exit_code == 0:

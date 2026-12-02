@@ -22,32 +22,32 @@ Embeddings from stage 2 in `embedding/output/embeddings_by_line/`:
 
 ### Via Pipeline (from project root)
 
-The `run_pipeline.py` and `pipeline_config.yaml` files are located in the **project root directory** (not in this folder).
+`run_pipeline.py` is in the **project root directory** and the configs in `configs/` (not in this folder); the settings are in `configs/production.yaml`.
 
 ```bash
 cd /path/to/parallels-detection
-python run_pipeline.py --config pipeline_config.yaml --stage detection
+python run_pipeline.py --config configs/pair_study.yaml --stage detection
 ```
 
 ### Standalone (from this directory)
 
 ```bash
 cd detection
-python -m src.cli --data-dir ../embedding/output/embeddings_by_line --threshold 0.85
+python -m src.cli --data-dir ../embedding/output/embeddings_by_line
 ```
 
 #### CLI Options
 
-Main flags only; `python -m src.cli --help` lists all of them, including the ones
-production sets (`--matches-per-file-pair 10`, `--min-match-syl 10`, `--min-norm-lev 0`,
-`--skip-identical`, threshold 0.75). Values and the reasons for them:
-`../pipeline_config_production.yaml`.
+Main flags only; `python -m src.cli --help` lists all of them. The method defaults equal
+production (threshold 0.75, `--matches-per-file-pair 10`, `--min-match-syl 10`,
+`--min-norm-lev 0`); add `--skip-identical` as production does. Values and the reasons for
+them: `../configs/production.yaml`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--data-dir` | (required) | Directory with embeddings (contains `embeddings_metadata.json`) |
 | `--output` | `output/parallels.csv` | Output file path |
-| `--threshold` | `0.85` | Similarity threshold (0.0-1.0) |
+| `--threshold` | `0.75` | Similarity threshold (0.0-1.0) |
 | `--batch-size` | `5` | Number of files to load per batch |
 | `--strategy` | `threshold` | Matching strategy: `threshold` or `knn` |
 | `--k` | `10` | Number of neighbors for KNN strategy |
@@ -69,16 +69,14 @@ python -m src.cli \
     --verbose
 ```
 
-## Configuration (in ../pipeline_config.yaml)
+## Configuration (in ../configs/production.yaml; a job config overrides it)
+
+A job config sets the paths; the rest comes from production.yaml:
 
 ```yaml
 detection:
-  data_dir: "embedding/output/embeddings_by_line"
-  output_path: "detection/output/parallels.csv"
-  threshold: 0.85
-  batch_size: 5
-  strategy: "threshold"       # "threshold" or "knn"
-  format: "csv"
+  data_dir: "output/example/embedding/embeddings_by_line"
+  output_path: "output/example/detection/parallels.csv"
 ```
 
 ## Post-Detection Stages (same package)
@@ -89,9 +87,7 @@ reads the pairs CSV and writes a new one without dropping detection columns:
 | Config key | Module | What it does |
 |------------|--------|--------------|
 | `boost` | `python -m src.boost` | Recall boosters: chain-completion and multi-scale window matches |
-| `core_trim` | `python -m src.core_trim2` | Trims each pair to its aligned core via one joint Smith-Waterman line alignment with a shared-rare-syllable anchor bonus (`src.core_trim` is the legacy per-side trimmer) |
-| `regions` | `python -m src.regions` | Aggregates segment matches into passage-level region pairs |
-| `families` | `python -m src.families` | Groups matches into passage families (post-enriching output layer) |
+| `core_trim` | `python -m src.core_trim2` | Trims each pair to its aligned core via one joint Smith-Waterman line alignment with a shared-rare-syllable anchor bonus |
 
 Each module documents its flags via `--help`.
 

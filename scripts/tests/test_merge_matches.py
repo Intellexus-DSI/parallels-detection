@@ -5,10 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "corpus_run"))
 from merge_matches import canon, merge_pair, split_edges, summarize, union_len  # noqa: E402
 
-SCRIPT = Path(__file__).resolve().parents[1] / "merge_matches.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "corpus_run" / "merge_matches.py"
 
 
 def piece(sa, ea, sb, eb, layer="semantic", sim=0.8):

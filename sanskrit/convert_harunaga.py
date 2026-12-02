@@ -30,15 +30,14 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import data, out  # noqa: E402
 from convert_shanshan import clean, MAX_WORDS  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import matcher_units  # noqa: E402
 import metre  # noqa: E402
 from normalise import norm_for_match  # noqa: E402
 
-ROOT = data("harunaga_texts_2026-11-10")
-RAW, RUN = os.path.join(ROOT, "raw"), os.path.join(ROOT, "run")
+RAW, RUN = data("harunaga_texts_2026-11-10", "raw"), out("harunaga_texts_2026-11-10", "run")
 
 TEXTS = {  # fid: (key, raw file, title)
     "JSS": ("j_sakarasiddhi", "J_Sa_ka_rasiddhi_IAST.txt", "Sākārasiddhi (Jñānaśrīmitra)"),

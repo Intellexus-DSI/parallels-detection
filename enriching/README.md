@@ -21,11 +21,11 @@ Enriched CSV/Parquet/JSON files in `output/` with additional fields:
 
 ### Via Pipeline (from project root)
 
-The `run_pipeline.py` and `pipeline_config.yaml` files are located in the **project root directory** (not in this folder).
+`run_pipeline.py` is in the **project root directory** and the configs in `configs/` (not in this folder); the settings are in `configs/production.yaml`.
 
 ```bash
 cd /path/to/parallels-detection
-python run_pipeline.py --config pipeline_config.yaml --stage enriching
+python run_pipeline.py --config configs/pair_study.yaml --stage enriching
 ```
 
 ### Standalone (from this directory)
@@ -44,7 +44,7 @@ python -m src.cli --input ../detection/output/parallels.csv --output output/para
 | `--output` | (required) | Output file path |
 | `--input-format` | `csv` | Input file format: `csv`, `parquet`, or `json` |
 | `--output-format` | `csv` | Output file format: `csv`, `parquet`, or `json` |
-| `--enricher` | `wylie_levenshtein`, `mapping_type` | Enricher to apply (can be repeated); one of `wylie_levenshtein`, `template`, `mapping_type`, `semantic_tier`, `frame_coverage` |
+| `--enricher` | `wylie_levenshtein`, `mapping_type` | Enricher to apply (can be repeated); one of `wylie_levenshtein`, `template`, `mapping_type`, `semantic_tier` |
 | `--max-lines-per-file` | `0` | Max lines per output file (0 = unlimited) |
 | `-v, --verbose` | | Enable verbose logging |
 
@@ -91,7 +91,7 @@ enrichers:
     params: {}
 ```
 
-## Configuration (in ../pipeline_config.yaml)
+## Configuration (in ../configs/production.yaml; a job config overrides it)
 
 ```yaml
 enriching:
@@ -153,7 +153,7 @@ has document frequency >= `min_df` (default 8) and those high-DF frame grams
 cover >= `min_coverage` (default 0.55) of both sides. `template_frame_df` is
 the median DF of the qualifying frame grams — a frame-strength diagnostic,
 not the gate. An optional precomputed document-frequency index can be
-supplied via `params["index_path"]` (as for `frame_coverage`). Run it
+supplied via `params["index_path"]`. Run it
 **before** `mapping_type` so `is_template` feeds the textual rule.
 
 **Output fields:** `is_template`, `template_frame_df`, `template_coverage`
@@ -171,18 +171,6 @@ the tier orders review so the deepest paraphrases are read first. Run after
 - **B**: everything in between
 
 **Output fields:** `semantic_tier`, `content_unigram_jaccard`, `min_syllables`, `norm_lev`
-
-### frame_coverage
-
-Complements `template`: measures each side **independently** — what fraction
-of a segment consists of high-document-frequency 4-grams, regardless of
-whether the other side shares them. A pair is frame-flagged when the LESS
-formulaic side is still mostly stock material (min-side coverage >=
-`min_coverage`, default 0.4, at `min_df` 8; calibrated 2026-07-30 on the
-5,330-pair labeled set — do not loosen without re-measuring). An optional
-precomputed document-frequency index can be supplied via `params["index_path"]`.
-
-**Output fields:** `frame_cov`, `is_frame`
 
 ## Adding New Enrichers
 

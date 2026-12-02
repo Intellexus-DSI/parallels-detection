@@ -29,10 +29,10 @@ import openpyxl
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import data, out  # noqa: E402
 from normalise import norm_for_match  # noqa: E402
 
-BASE = data("skt_v4_rerun_2026-12-01")
+BASE = out("skt_v4_rerun_2026-12-01")
 RET = data("scholar_returns_2026-12-01")
 NAME = sys.argv[1]
 SETS = {

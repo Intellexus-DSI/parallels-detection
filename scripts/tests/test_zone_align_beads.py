@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "post"))
 from zone_align import align, align_beads, extend_beads, fill_holes, merged_scores  # noqa: E402
 
 

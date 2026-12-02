@@ -17,8 +17,8 @@ from collections import defaultdict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
-from paths import REPO, SKT_HOME  # noqa: E402
-OUT = os.path.join(SKT_HOME, "out")
+from paths import REPO, SKT_OUT  # noqa: E402
+OUT = SKT_OUT
 EMB = os.path.join(OUT, "emb")
 PAR = os.path.join(OUT, "parallels")
 STORE = os.path.join(PAR, "stores")
@@ -181,9 +181,9 @@ def run_rank_and_regions(band_split):
     dedup = os.path.join(PAR, "pairs_semantic_dedup.csv")
     pairs_in = dedup if os.path.exists(dedup) else os.path.join(PAR, "pairs_semantic.csv")
     # Standing (Goody, 2026-09-15): always the fast surrogate ranker
-    # (fast_pair_rank.py — validated vs scripts/pair_rank.py by compare).
+    # (fast_pair_rank.py — validated vs scripts/legacy/pair_rank.py by compare).
     subprocess.run(
-        [PY, os.path.join(REPO, "scripts", "fast_pair_rank.py"),
+        [PY, os.path.join(REPO, "scripts", "post", "fast_pair_rank.py"),
          pairs_in, "-o", ranked,
          "--embeddings", STORE,
          "--corpus-stats", os.path.join(PAR, "corpus_stats.pkl"),
@@ -192,10 +192,10 @@ def run_rank_and_regions(band_split):
         check=True)
     hubbed = os.path.join(PAR, "pairs_semantic_ranked_hubfiltered.csv")
     subprocess.run(
-        [PY, os.path.join(REPO, "scripts", "hub_filter.py"), ranked, "-o", hubbed],
+        [PY, os.path.join(REPO, "scripts", "legacy", "hub_filter.py"), ranked, "-o", hubbed],
         check=True)
     subprocess.run(
-        [PY, os.path.join(REPO, "scripts", "make_region_deliverables.py"),
+        [PY, os.path.join(REPO, "scripts", "legacy", "make_region_deliverables.py"),
          hubbed, "-o", os.path.join(PAR, "sanskrit_semantic"),
          "--title", "Sanskrit pramāṇa corpus — Qwen3-Embedding-8B semantic tier"],
         check=True)

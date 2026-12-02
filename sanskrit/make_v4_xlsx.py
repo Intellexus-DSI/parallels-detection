@@ -30,9 +30,9 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import out  # noqa: E402
 
-BASE = data("skt_v4_rerun_2026-12-01")
+BASE = out("skt_v4_rerun_2026-12-01")
 DATE = "2026-12-01"
 STRONG = 20.0
 BOLD, WRAP = Font(bold=True), Alignment(wrap_text=True, vertical="top")
@@ -64,8 +64,8 @@ SETS = {
         books=[("JJ_RR_parallels", "Within one author: Jñānaśrīmitra × Jñānaśrīmitra, "
                 "Ratnākaraśānti × Ratnākaraśānti (v4)", ("pairs", {frozenset(("JSS", "JSG")),
                                                                  frozenset(("RPU", "RMV"))}))],
-        root=data("harunaga_texts_2026-11-10"), match="within_run",
-        outdir=data("harunaga_texts_2026-11-10/deliverables"),
+        root=out("harunaga_texts_2026-11-10"), match="within_run",
+        outdir=out("harunaga_texts_2026-11-10/deliverables"),
         date="2026-12-01", pair_sim=0.75, pair_sim_low=0.75),
 }
 GROUP = {"KV": "G", "MBh": "G", "Ny": "G", "PM": "G", "AKBh": "A", "AKVy": "A", "TA": "A"}

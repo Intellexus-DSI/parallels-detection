@@ -376,10 +376,10 @@ def main() -> int:
                          "0.73 kills the drift observed at 0.70 in the 2026-07-14 audit.")
     ap.add_argument("--window-threshold", type=float, default=0.0,
                     help="window-scale similarity gate (0 = disable windows)")
-    ap.add_argument("--threshold", type=float, default=0.85,
+    ap.add_argument("--threshold", type=float, default=0.75,
                     help="main segment threshold (defines 'invisible at scale 1')")
-    ap.add_argument("--min-norm-lev", type=float, default=0.25)
-    ap.add_argument("--min-match-syl", type=int, default=0,
+    ap.add_argument("--min-norm-lev", type=float, default=0.0)
+    ap.add_argument("--min-match-syl", type=int, default=10,
                     help="length gate for chain cells (same rule as detection; "
                          "0 = disabled)")
     ap.add_argument("--min-match-syl-verse", type=int, default=0)

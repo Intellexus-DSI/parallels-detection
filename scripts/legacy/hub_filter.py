@@ -24,8 +24,8 @@ Results on the calibration sets:
     >= 0.75): precision 15% -> ~56%, keeps 5/6 scholar-genuine regions.
 
 Usage:
-  python scripts/hub_filter.py pairs.csv -o pairs_filtered.csv
-  python scripts/hub_filter.py pairs.csv --stats-only
+  python scripts/legacy/hub_filter.py pairs.csv -o pairs_filtered.csv
+  python scripts/legacy/hub_filter.py pairs.csv --stats-only
 """
 
 import argparse

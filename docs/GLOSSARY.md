@@ -53,7 +53,7 @@ Terms as this project uses them. Some differ from their everyday sense.
 | **Refined row / core** | A row after `row_refine.py`: the lines that really correspond are marked (bold in Word files). |
 | **Cross-row link** | A correspondence between lines in neighbouring rows, shown as an extra row in Word files. |
 | **Re-cut** | `row_recut.py` moving a row boundary to the clause where both texts break. |
-| **Region** | The older (September 2026) grouping of pairs into passages (`regions.py`, `make_region_deliverables.py`). Replaced by zones for Tibetan. |
+| **Region** | The older (September 2026) grouping of pairs into passages (`regions.py`, retired 2026-12; `scripts/legacy/make_region_deliverables.py`). Replaced by zones for Tibetan. |
 | **Merged layer / merged parallel** | Semantic rows and surface matches that continue each other, joined into one parallel (`merge_matches.py`). A platform layer. |
 | **Noseq** | The October 2026 corpus run's semantic layer, where any overlap with sequence matching removed a pair (coverage 0). Replaced in December. |
 

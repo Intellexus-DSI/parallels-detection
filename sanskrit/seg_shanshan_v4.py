@@ -31,14 +31,14 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import data, out  # noqa: E402
 import convert_harunaga as ch  # noqa: E402
 import matcher_units  # noqa: E402
 from normalise import norm_for_match  # noqa: E402
 from convert_shanshan import clean, XREF  # noqa: E402
 from gretil_kv_akvy import unjoin  # noqa: E402
 
-ROOT = data("skt_v4_rerun_2026-12-01", "shanshan")
+ROOT = out("skt_v4_rerun_2026-12-01", "shanshan")
 RAW = data("shanshan_texts_2026-10-20", "raw")
 RUN = os.path.join(ROOT, "run")
 

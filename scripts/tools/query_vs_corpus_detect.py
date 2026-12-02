@@ -11,11 +11,11 @@ threshold 0.70, top-10 per (query segment, target file), min_norm_lev 0.55
 (syllable Levenshtein — drops near-verbatim wording), min_match_syl 10
 (verse sides need only 7; verse = >=2 feet of constant 7/9/11 meter).
 Chaining/boost is intentionally omitted. Output schema matches the
-pipeline's pairs CSV, so scripts/{surface_dedup,hub_filter,csls_score,
-anchored_zones}.py apply directly.
+pipeline's pairs CSV, so scripts/tools/csls_score.py, scripts/post/anchored_zones.py
+(and the older scripts/legacy/surface_dedup.py, hub_filter.py) apply directly.
 
 Usage:
-  python scripts/query_vs_corpus_detect.py \
+  python scripts/tools/query_vs_corpus_detect.py \
       --query-store RUN/embedding/embeddings_by_line --query-files nyg__0241... \
       --target-store PROD/embedding/embeddings_by_line \
       [--target-files D1 D2 ... | --exclude-queries] \

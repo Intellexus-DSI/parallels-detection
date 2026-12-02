@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 csv.field_size_limit(10 ** 8)
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 
 
 def shard_of(fa, fb, n):

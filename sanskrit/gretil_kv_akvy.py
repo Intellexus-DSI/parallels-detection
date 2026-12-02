@@ -36,9 +36,9 @@ from datetime import date
 BASE = os.path.dirname(os.path.abspath(__file__))
 import sys  # noqa: E402
 sys.path.insert(0, BASE)
-from paths import SKT_HOME  # noqa: E402
-DATA = os.path.join(SKT_HOME, "data")
-OUT = os.path.join(SKT_HOME, "out")
+from paths import SKT_DATA, SKT_OUT  # noqa: E402
+DATA = SKT_DATA
+OUT = SKT_OUT
 
 TYPEMAP = dict(c="commentary", q="quote", v="verse", m="mangala", o="colophon",
                h="heading", t="topic", s="sutra")

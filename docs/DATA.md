@@ -31,9 +31,9 @@ volumes, catalogue volumes glued onto D845 and D4464, unmarked texts hidden insi
 neighbours). **Results computed before 2026-07-30 are incomplete for about 90 texts**; the
 details are in [OPEN_ISSUES.md](OPEN_ISSUES.md#corpus).
 
-Rebuild: `sequence-matching/scripts/resplit_derge_corpus.py` from fresh Esukhia clones, then
-`verify_derge_split.py` and `recover_unmarked_texts.py` (the volume → text map is
-`sequence-matching/corpus_volume_map.json`).
+Rebuild: `scripts/inputs/resplit_derge_corpus.py` from fresh Esukhia clones, then
+`verify_derge_split.py` and `recover_unmarked_texts.py` (all in `scripts/inputs/`, with the
+volume → text map `corpus_volume_map.json` / `.txt`).
 
 ### The platform corpus (what the corpus run uses)
 
@@ -50,7 +50,7 @@ Rebuild: unzip `archive/zips_2026-10-15/texts_derge_corpus_2026-10-05.zip`.
 
 ### Pipeline input JSONL
 
-Built from a folder of EWTS files by `scripts/build_input_jsonl.py` (Unicode via pyewts,
+Built from a folder of EWTS files by `scripts/inputs/build_input_jsonl.py` (Unicode via pyewts,
 about 1.5 min with 32 workers). Every run builds its own; `run_corpus.sh` does it as its
 first stage. The old `archive/derge-both-unicode.jsonl` (July–August runs) is **not** the same text:
 for D8, D3790–D3800s, D4016, D4090, D4119 and D4267 it holds more or different text than
@@ -67,14 +67,14 @@ for D8, D3790–D3800s, D4016, D4090, D4119 and D4267 it holds more or different
 
 ## 2. Corpus-run inputs
 
-`scripts/run_corpus.sh` needs these besides the texts:
+`scripts/corpus_run/run_corpus.sh` needs these besides the texts:
 
 | Variable | Path | Size | Built by | Time |
 |---|---|---|---|---|
 | `CORPUS` | `texts_derge_corpus_2026-10-05/corpus` | 380 MB | see §1 | – |
 | `SPLIT_MAP` | `texts_derge_corpus_2026-10-05/split_mapping.json` | 4 KB | see §1 | – |
 | `SEQ` | `seqmatch_reclassified_2026-11-30/derge_split_all_vs_all.csv` | 1.8 GB | `sequence-matching/run_corpus_seqmatch.sh` (all-vs-all sequence matching, then `reclassify_stock_phrases.py`) | ~12 h on 52 cores |
-| `CORPUS_STATS` | `improve/corpus_stats.pkl` | 20 MB | `scripts/build_corpus_stats.py` over any embedding store of the corpus | minutes |
+| `CORPUS_STATS` | `improve/corpus_stats.pkl` | 20 MB | `scripts/inputs/build_corpus_stats.py` over any embedding store of the corpus | minutes |
 
 `SEQ` has 7.5M surface matches over 10.4M text pairs. Its stock-phrase flags were
 re-computed on 2026-11-30 (titles shared by two translations are no longer "stock",
@@ -116,7 +116,7 @@ pinned encoder weights. Copy that model folder somewhere safe.
 |---|---|
 | `scholar_labels_dataset_2026-10-15/` | **The register of every scholar-labelled parallel**: 385 units from sources A–E and G–J. `scholar_parallels_unified.csv` (one row per judged unit), per-source CSVs `A_…` to `J_…` (source F, Dorji's 200 stock-phrase marks, is only in `F_…csv`: they label phrases, not parallels), `raw_sources/` (the returned docx/xlsx files), README. 470 MB with raw sources |
 | `scholar_returns_2026-12-01/` | the two workbooks returned in November (Shanshan Jia, grammar; Yadi Qu, siddhi), already appended as sources I and J |
-| `repo_local_files_2026-12-02/scripts/data/gold_d829_d106.csv` | the D829 ↔ D106 gold sheet as `scripts/eval_gold.py` reads it (`--gold`); the same 46 pairs are source A of the register |
+| `repo_local_files_2026-12-02/scripts/data/gold_d829_d106.csv` | the D829 ↔ D106 gold sheet as `scripts/tools/eval_gold.py` reads it (`--gold`); the same 46 pairs are source A of the register |
 | `section in D106 compared with D829, old translation and commentaries.xlsx` | Jingyi's multi-witness comparative sheet (source G) |
 
 The sources:
@@ -178,7 +178,7 @@ Delivered as `platform_delivery_2026-12-02/` (4 zips + README, 2.2 GB) to the Go
 folder "Parallels data for the platform 2026-12-02", shared with Nimrod. The README there
 explains every column to the platform team.
 
-Rebuild: `scripts/run_corpus.sh` with the §2 inputs, in a **new** run folder, in the background:
+Rebuild: `scripts/corpus_run/run_corpus.sh` with the §2 inputs, in a **new** run folder, in the background:
 
 ```bash
 P=$PARALLELS_DATA_ROOT
@@ -186,7 +186,7 @@ PARALLELS_DATA_ROOT=$P CORPUS=$P/texts_derge_corpus_2026-10-05/corpus \
   SEQ=$P/seqmatch_reclassified_2026-11-30/derge_split_all_vs_all.csv \
   CORPUS_STATS=$P/improve/corpus_stats.pkl SPLIT_MAP=$P/texts_derge_corpus_2026-10-05/split_mapping.json \
   GPU=<free> EMB_GPUS="<free> [<free>]" PY=$(which python) \
-  setsid nohup scripts/run_corpus.sh $P/corpus_run_<date> > $P/corpus_run_<date>.launcher.out 2>&1 &
+  setsid nohup scripts/corpus_run/run_corpus.sh $P/corpus_run_<date> > $P/corpus_run_<date>.launcher.out 2>&1 &
 ```
 
 Try it on a few dozen texts first (`FILES=list.txt`, ~10 min). The December run took 47 h on

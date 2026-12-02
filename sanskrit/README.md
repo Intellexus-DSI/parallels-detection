@@ -1,7 +1,7 @@
 # Sanskrit parallels
 
 Sanskrit pair runs built on the Tibetan pipeline: same detection rules, same post chain
-(`scripts/anchored_zones.py`, `zone_align.py`, `row_refine.py`, `row_recut.py`,
+(`scripts/post/anchored_zones.py`, `zone_align.py`, `row_refine.py`, `row_recut.py`,
 `seq_exclude.py`, `fast_pair_rank.py` run unchanged), with Sanskrit hooks only where the
 language needs them. No generative LLM at any stage; the encoder is
 Qwen3-Embedding-8B.
@@ -14,31 +14,30 @@ delivered one (55 files), and the 52 segmenter tests pass.
 ## Setup
 
 ```bash
-export PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover   # inputs + run outputs (see below)
+export PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover   # inputs (read only)
+export PARALLELS_OUT_ROOT=/media/eimtest/data/<you>/skt_runs              # where runs write
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 NUMPY_MADVISE_HUGEPAGE=0
 export CUDA_VISIBLE_DEVICES=<one free GPU, ~18 GB>      # embed and post stages only
 ```
 
-`paths.py` builds every data path from `PARALLELS_DATA_ROOT` and points `HF_HOME` at
-`$PARALLELS_DATA_ROOT/hf_cache` (Qwen3-Embedding-8B, 15 GB) unless `HF_HOME` is set.
+`paths.py` keeps inputs and outputs apart:
+
+- `data(...)` = `$PARALLELS_DATA_ROOT/...`: raw texts (`<run folder>/raw`), earlier delivered
+  runs that a new one is compared with, scholar returns, annotation keys, and the model cache
+  (`HF_HOME` defaults to `$PARALLELS_DATA_ROOT/hf_cache`, Qwen3-Embedding-8B, 15 GB).
+- `out(...)` = `$PARALLELS_OUT_ROOT/...`: everything a run writes (`run/`, `match/`,
+  `jr_run/`, `deliverables/`), which later stages read back. The folder names are the same as
+  in the data root, e.g. `$PARALLELS_OUT_ROOT/skt_v4_rerun_2026-12-01/siddhi/{run,match}`.
+
+So a re-run never touches the delivered results. A fresh output root needs the whole chain
+for a text set (segmenter, then `run_v4.py`, then the workbook builders). To continue or
+rebuild a delivered run in place, set `PARALLELS_OUT_ROOT=$PARALLELS_DATA_ROOT` on purpose.
+An unset variable shows up as a path under `/PARALLELS_OUT_ROOT-is-not-set` in the first
+error.
+
 Python: the repo's own environment (`./install.sh`, see the top-level README) has everything,
 including `accelerate`. The server's shared `torch_env` also works if triton is hidden
 (`PYTHONPATH=<repo>/pyshim`).
-
-**The scripts write into the delivered run folders.** Every driver reads its inputs and writes
-its outputs under the same `$PARALLELS_DATA_ROOT/<run folder>` (e.g.
-`skt_v4_rerun_2026-12-01/siddhi/run` and `/match`), so running them as is overwrites the
-delivered results. To re-run without touching them, give the scripts a scratch data root that
-links to the inputs:
-
-```bash
-S=/media/eimtest/data/<you>/skt_scratch; P=/media/eimtest/data/goody/parallels_handover
-mkdir -p $S/skt_v4_rerun_2026-12-01/{siddhi,shanshan} $S/harunaga_texts_2026-11-10
-ln -s $P/{skt_texts_2026-10-29,shanshan_texts_2026-10-20,hf_cache} $S/
-ln -s $P/harunaga_texts_2026-11-10/raw $S/harunaga_texts_2026-11-10/
-PARALLELS_DATA_ROOT=$S python sanskrit/seg_siddhi_v4.py
-diff -rq $S/skt_v4_rerun_2026-12-01/siddhi/run $P/skt_v4_rerun_2026-12-01/siddhi/run   # no output = identical
-```
 
 A new text set gets its own run folder (copy a `seg_*_v4.py` and the matching `run_v4.py`
 entry and change the folder names).
@@ -75,8 +74,8 @@ raw text ──► segmenter ──► <key>_matcher_units.json ──► run_jr
    | embed | `sanskrit_embed.py` | Qwen3-Embedding-8B, one GPU. `embed_subset.py` splits a set over two GPUs |
    | stores, detect | `sanskrit_detect.py` | cos ≥ 0.72 (Qwen calibration), top-10 per segment and target text, ≥ 10 syllables |
    | surface | `surface_channel.py`, `sw_dedup.py` | syllable seeds + repeated Smith-Waterman per region |
-   | split | `scripts/seq_exclude.py filter-segments` | pair is surface-level when ≥ 50% of each side is in surface matches |
-   | rank | `scripts/fast_pair_rank.py` | stock list `sanskrit_stock_phrases.txt` |
+   | split | `scripts/post/seq_exclude.py filter-segments` | pair is surface-level when ≥ 50% of each side is in surface matches |
+   | rank | `scripts/post/fast_pair_rank.py` | stock list `sanskrit_stock_phrases.txt` |
    | post | `skt_post.py` | repo zones → align → refine → re-cut → surface rule → near-quote split, with Sanskrit gates from `skt_lex.py` (syllable overlap, pratīka) |
 
 3. **Deliverables**: `make_jr_xlsx.py` (J × R workbook), `make_v4_xlsx.py <set>`
@@ -85,15 +84,24 @@ raw text ──► segmenter ──► <key>_matcher_units.json ──► run_jr
    `split_seg_xlsx.py` (splits a workbook that is too big to e-mail).
    `compare_labels.py <set>` tracks where earlier scholar labels land in a new run.
 
-Check after a change: re-run into a scratch root (above) and compare with the delivered
-run. On 2026-12-02 a fresh install reproduced the delivered siddhi segmentation byte for
-byte and the siddhi parallels workbook cell for cell (`run_v4.py siddhi`, ~10 min on one 3090).
+Check after a change: re-run into a scratch output root and compare with the delivered run:
+
+```bash
+export PARALLELS_OUT_ROOT=/media/eimtest/data/<you>/skt_check
+python sanskrit/seg_siddhi_v4.py && python sanskrit/run_v4.py siddhi
+P=$PARALLELS_DATA_ROOT/skt_v4_rerun_2026-12-01/siddhi; O=$PARALLELS_OUT_ROOT/skt_v4_rerun_2026-12-01/siddhi
+diff -rq $O/run $P/run      # no output = identical segmentation
+```
+
+On 2026-12-02 this reproduced the delivered siddhi segmentation byte for byte and the
+siddhi rows and zones exactly (`run_v4.py siddhi`, ~10 min on one 3090).
 
 ## Older drivers (before v4)
 
 `run_kv_akvy.py`, `run_kir_np.py`, `run_sutra3421.py` with the GRETIL converters
 `gretil_kv_akvy.py`, `gretil_kir_np.py` and `zones.py`. They read GRETIL texts from
-`$PARALLELS_DATA_ROOT/skt_segmentation/data` and write to `.../skt_segmentation/out`
-(copied there from `~/skt_segmentation`). They use the older repo tools
-`scripts/hub_filter.py` and `scripts/make_region_deliverables.py`. Keep them as templates
+`$PARALLELS_DATA_ROOT/skt_segmentation/data` and write to
+`$PARALLELS_OUT_ROOT/skt_segmentation/out` (the delivered outputs were copied to
+`$PARALLELS_DATA_ROOT/skt_segmentation/out` from `~/skt_segmentation`). They use the older repo tools
+`scripts/legacy/hub_filter.py` and `scripts/legacy/make_region_deliverables.py`. Keep them as templates
 for pre-segmented commentary stacks; for new work use the v4 path above.

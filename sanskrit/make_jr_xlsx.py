@@ -22,8 +22,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
-ROOT = data("harunaga_texts_2026-11-10")
+from paths import out  # noqa: E402
+ROOT = out("harunaga_texts_2026-11-10")
 JR = os.path.join(ROOT, "jr_run")
 DATE = "2026-12-01"
 OUT = os.path.join(ROOT, "deliverables", f"JR_parallels_{DATE}.xlsx")

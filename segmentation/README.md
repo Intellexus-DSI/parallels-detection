@@ -27,11 +27,11 @@ CSV files in `output/overlapping/Full_Files/` with columns:
 
 ### Via Pipeline (from project root)
 
-The `run_pipeline.py` and `pipeline_config.yaml` files are located in the **project root directory** (not in this folder).
+`run_pipeline.py` is in the **project root directory** and the configs in `configs/` (not in this folder); the settings are in `configs/production.yaml`.
 
 ```bash
 cd /path/to/parallels-detection
-python run_pipeline.py --config pipeline_config.yaml --stage segmentation
+python run_pipeline.py --config configs/pair_study.yaml --stage segmentation
 ```
 
 ### Standalone (from this directory)
@@ -64,7 +64,7 @@ python -m segmenter.cli segment \
     --max-atoms 8
 ```
 
-## Configuration (in ../pipeline_config.yaml)
+## Configuration (in ../configs/production.yaml; a job config overrides it)
 
 ```yaml
 segmentation:

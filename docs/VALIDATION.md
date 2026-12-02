@@ -2,7 +2,7 @@
 
 Why each post-chain rule and threshold has its value: the measurements behind them, newest
 last. Moved here from the scripts' docstrings (2026-12-02), which now describe only what
-the code does. The production config (`pipeline_config_production.yaml`) keeps its own
+the code does. The settings file (`configs/production.yaml`) keeps its own
 measurements next to each value.
 
 **Read the numbers with care.** Most come from one or two text pairs. "Semantic-only P" is
@@ -36,7 +36,7 @@ scholar-genuine zones score 0.27–0.28, rejected ones ≤ 0.24, hence Tibetan c
 B ≥ 0.20. The Sanskrit cuts (0.45 / 0.30, `sanskrit/zones.py`) would put every Tibetan
 zone in C. Provisional: one text pair.
 
-The hub filter (`hub_filter.py`) runs only inside this script; as a standalone step before
+The hub filter (`scripts/legacy/hub_filter.py` as a standalone step) runs only inside this script; as a standalone step before
 zones it cut D829 ↔ D106 gold 29 → 19/46.
 
 ## zone_align.py (in-order alignment inside zones)

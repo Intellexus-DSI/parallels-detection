@@ -1,0 +1,187 @@
+# PRODUCTION SETTINGS: the one place the method's values live.
+#
+# run_pipeline.py reads every config on top of this file: a job config (pair_study.yaml,
+# corpus.yaml, your copy of either) sets paths and machine settings, and only overrides a
+# value here on purpose. scripts/corpus_run/run_corpus.sh writes ROOT/config.yaml from
+# corpus.yaml + this file and takes every threshold from it. The post-chain scripts' own
+# --flag defaults equal these values (tests/test_settings.py checks it), so a hand run of a
+# single script behaves the same.
+#
+# Change a value only with a measurement at least as strong as the one in its comment, and
+# record it in docs/DECISIONS.md (the rule) and docs/VALIDATION.md (the numbers).
+#
+# EVALUATION GRAIN (since 2026-09-30): SEMANTIC-ONLY precision/recall and scholar gold.
+# Formulaic, lexical and unrelated pairs are all negatives.
+#
+# Retest 2026-09-30, one part changed at a time:
+#   300-file subset, judge labels, volume-weighted semantic-only P:
+#     these settings' pairs              ~0.29 (±0.07)
+#       by band: >=0.80 core 0.23 · 0.75-0.80 band 0.30 · chain cells 0.26
+#     threshold 0.80                     0.23, and 92% of semantic pairs lost
+#     string gate / length gate / prepass / identical-skip off-or-on: 0.285-0.293
+#     chaining                           same P, +13% semantic pairs
+#   D829<->D106 (46 scholar gold rows, eval600 labels):
+#     per-text cap vs old global cap     pair-level gold 4 -> 15/46
+#     + post chain (zones + alignment)   30/46 gold rows, semantic-only P 0.78 (n=39 labeled):
+#                                        a TEXT-PAIR tool; corpus-wide it does not raise
+#                                        semantic-only P (0.20-0.55 vs 0.24-0.57).
+#
+# Encoder weights: Tib-Bi-Dharma-v2 at sha 4565cce (HF-modified 2026-07-26), pinned in
+# run_pipeline.py. No LLM anywhere: enrichers add ranking columns only.
+
+final_output_dir: null            # no copy into <repo>/output (root disk on the server)
+
+segmentation:
+  engine: "regex"                 # shad + grammar rules
+  min_syllables: 7                # sub-7-syllable fragments merged into a neighbour
+  max_syllables: 25               # longer pieces split at clause edges
+  use_overlapping: false
+  remove_spaces: true
+  workers: 4                      # machine setting
+
+embedding:
+  model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"   # private: needs the Intellexus HF org
+  batch_size: 32                  # machine setting
+  device: "auto"                  # cuda if available, else cpu
+  mode: "per_line"
+  text_column: "Segmented_Text_EWTS"
+
+detection:
+  threshold: 0.75                 # the 0.75-0.80 band is MORE semantic than >=0.80 (0.30 vs
+                                  # 0.23 semantic-only); 0.80 loses 92% of semantic pairs.
+                                  # 0.70 (+ chain 0.68, "arm B") was the August 2026 text-pair
+                                  # recipe, superseded: D829 gold 30 -> 32 but semantic-only P
+                                  # 0.78 -> 0.56.
+  matches_per_file_pair: 10       # top-10 per (query segment, target TEXT), 2026-09-30. The old
+                                  # global top-10 let big commentaries crowd small texts out
+                                  # (D829<->D106 gold 4 -> 15/46 with this cap). Corpus scale:
+                                  # ~260M pairs (194 GB, 2026-10-06).
+  max_matches_per_segment: 0      # superseded by the per-text cap
+  min_norm_lev: 0.0               # string gate OFF since 2026-11-02: near-quotes reach the zones
+                                  # and zone_align files them as the near-quote channel; verbatim
+                                  # material goes to the surface channel. Semantic-only P is flat
+                                  # without it (0.285 vs 0.290): a channel boundary, not a lever.
+  min_match_syl: 10               # both sides >= 10 syllables. P flat without it (0.289); off
+                                  # adds ~4% semantic pairs, same D829 gold.
+  min_match_syl_verse: 0
+  formulaic_max_files: 0          # prepass off: neutral for semantic-only (0.293 vs 0.290)
+  skip_identical: true            # redundant cheap guard; no effect measured
+  long_min_syl: 0                 # side-gates off: the 0.75 main threshold subsumes them
+  long_threshold: 0.0
+  verse_prose_threshold: 0.0
+  strategy: "threshold"
+  k: 10                           # only used by strategy "knn"
+  format: "csv"
+  batch_size: 1000                # texts per FAISS batch (machine setting; corpus: all in one)
+  device: "auto"
+  max_lines_per_file: 0           # 0 = one output file (corpus scale: never 0, see corpus.yaml)
+
+boost:
+  enabled: true                   # chaining: chain cells are 0.26 semantic-only (= core);
+  chain_threshold: 0.73           # +13% semantic pairs at unchanged P. Chain cells pass the
+                                  # same detection gates (threshold, min_norm_lev, ...).
+  window_threshold: 0.0           # windows OFF (0.33 semantic-only but 14/60 lexical, n=60;
+                                  # not retested in the 2026-09-30 pipeline)
+
+surface:                          # ALWAYS ON since 2026-11-01: sequence matching over the same
+  enabled: true                   # texts; everything it finds is surface-level and leaves the
+  seq_config: "sequence-matching/config.yaml"   # semantic pairs and rows.
+  coverage: 0.5                   # a pair/row is surface-level when >= half of EACH side lies in
+                                  # surface matches. D1184<->D1190 (2026-11-01): 2,419 of 4,918
+                                  # semantic rows touch a surface match on both sides; 66% of
+                                  # those pass 0.5. 0 = any overlap (the October 2026 platform).
+
+core_trim:                        # core_trim2: one joint Smith-Waterman line alignment per pair
+  enabled: false                  # (2026-09-10). Superseded for reading by post.refine; adds
+  line_floor: 0.55                # core_* columns to a pairs file, drops nothing.
+  batch_size: 256
+
+post:                             # rank -> zones -> in-order alignment -> refine -> re-cut ->
+  enabled: true                   # semantic / near-quote / surface rows (the scholar deliverable)
+  rank:
+    enabled: true
+    band_split: 0.80              # comboB band boundary
+    workers: 8                    # machine setting
+    stock: "sequence-matching/stock_phrase_prefixes.txt"
+  zones:                          # anchored zones + strength/tier (Tibetan cuts 0.25/0.20)
+    enabled: true
+    gap: 8                        # segments between matches inside one zone
+    zone_min: 3                   # matches a zone needs
+    anchor: 0.75                  # cosine of an anchor match
+    slack: 40
+    tier_a: 0.25
+    tier_b: 0.20
+  align:                          # in-order alignment inside zones -> aligned.csv (2026-09-30)
+    enabled: true
+    tau: 0.65                     # rows admitted down to this cosine inside a zone
+    min_norm_lev: 0.55            # string gate on aligned rows (-> near-quote)
+    min_zone_strength: 0.25       # keep zones >= this strength ...
+    keep_top_zones: 5             # ... plus each text pair's 5 strongest zones
+    min_zone_excl: 0.2            # rows below 0.75 only in zones whose kept rows are >= 20%
+                                  # (near-)mutual-best matches (topical zones admit none)
+    lemma_run: 5                  # quoted lemma: shared run >= 5 syl, >= half a side
+    max_vocab_overlap: 0.6        # same-vocabulary rows (synonym/particle swaps)
+    local_dedup_window: 30        # a segment re-used by rows whose partners lie 2..30 apart keeps
+                                  # its best row (both fully wrong D829 rows, 2026-10-02 review)
+    merge_beads: true             # 1-2 / 2-1 / 2-2 beads where segment cuts are out of phase
+    merge_mode: extend            # merged rows extend, never re-cut (2026-11-02; dp mode rejected)
+    merge_pen: 0.02               # cosine penalty of a bead merged on one side
+    merge_pen2: 0.05              # ... on both sides
+    fill_floor: 0.75              # unaligned segment between two aligned neighbours joins at >= this
+    gate_mode: route              # gates label rows; the chain files them as *_near_quote.csv
+                                  # (2026-11-02: 745 near-quotes on D1184<->D1190 that the surface
+                                  # channel misses; scholars mark them as matches). drop = old way
+    # Judged 2026-09-30 (~1,700 rows, 6 text pairs, semantic-only P):
+    #   D1127<->D2644 0.84->0.94 · D829<->D106 0.14->0.76 (gold 29/30 kept) ·
+    #   D1184<->D1190 0.27->0.50 · held-out commentaries D106<->D4033 0.07->0.13,
+    #   D106<->D3981 0.05->0.12 (commentaries rarely paraphrase their root text)
+  refine:                         # row_refine.py -> aligned_refined.csv (2026-10-02)
+    enabled: true                 # line-level cores, cross-row links, sentence completion.
+    core_cos: 0.65                # Scholar markup (Orna + Dorji, char-level) vs core_trim2 cores:
+    fill_cos: 0.55                #   D1127<->D2644 P 0.88->0.91, R 0.79->0.92
+    anchor_weight: 0.05           #   D829<->D106   P 0.75->0.88, R 0.92->0.87
+    link_cos: 0.65                # tuned on those same rows: check against the next review
+    link_margin: 0.10
+    completion: true
+    completion_max_syl: 60
+  recut:                          # row_recut.py (2026-11-16): the cut between consecutive rows
+    enabled: true                 # moves to the clause where both texts break (Orna, D3319<->D3454);
+    window: 10                    # rows are never added or dropped
+    margin: 0.02
+    min_syl: 4
+
+enriching:
+  input:
+    format: "csv"
+  output:
+    format: "csv"
+    max_lines_per_file: 0
+    encoding: "utf-16-le"
+  enrichers:                      # ranking/metric columns only: nothing is filtered here
+    - name: "wylie_levenshtein"
+      enabled: true
+      params: {}
+    - name: "template"            # is_template for triage: flagged pairs are rarely semantic
+      enabled: true               # (3 of 40 in eval2). On a few texts it warns "can never fire"
+      params:                     # (needs min_df texts): expected, harmless
+        min_df: 8
+        min_coverage: 0.55
+    - name: "mapping_type"
+      enabled: true
+      params:
+        overlap_textual: 0.55
+        overlap_semantic: 0.40
+        cov_textual: 0.50
+        cov_semantic: 0.35
+        norm_lev_textual: 0.30
+    - name: "semantic_tier"       # reading order; semantic-only by tier (eval2): A 0.39 · B 0.49 ·
+      enabled: true               # C 0.13
+      params:
+        jaccard_a: 0.30
+        min_syl_a: 10
+        jaccard_c: 0.55
+        norm_lev_c: 0.30
+        cov_c: 0.50
+
+char_offsets:                     # last stage: char offsets into the EWTS corpus files (runs
+  drop_text: false                # when char_offsets.corpus_dir is set in the job config)

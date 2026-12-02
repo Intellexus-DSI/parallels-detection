@@ -7,11 +7,11 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "post"))
 from seq_exclude import SeqIndex, _union_fraction  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-SCRIPT = HERE.parent / "seq_exclude.py"
+SCRIPT = HERE.parent / "post" / "seq_exclude.py"
 
 
 def test_union_fraction_merges_overlaps_and_clips():

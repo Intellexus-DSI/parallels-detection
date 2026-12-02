@@ -11,7 +11,6 @@ from tqdm import tqdm
 from .config import EnrichingConfig
 from .enrichers import (
     BaseEnricher,
-    FrameCoverageEnricher,
     MappingTypeEnricher,
     SemanticTierEnricher,
     TemplateEnricher,
@@ -36,7 +35,6 @@ class EnrichingPipeline:
         "mapping_type": MappingTypeEnricher,
         "template": TemplateEnricher,
         "semantic_tier": SemanticTierEnricher,
-        "frame_coverage": FrameCoverageEnricher,
     }
     
     def __init__(self, config: EnrichingConfig):

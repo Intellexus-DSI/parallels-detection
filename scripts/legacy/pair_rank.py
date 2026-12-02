@@ -21,7 +21,7 @@ Inputs: pairs CSV (segment_a_id/segment_b_id/similarity/file ids/parallel_a/b),
 one or more embedding stores, corpus stats pickle, stock-phrase list.
 
 Usage:
-  python3 scripts/pair_rank.py pairs.csv -o ranked.csv \
+  python3 scripts/legacy/pair_rank.py pairs.csv -o ranked.csv \
       --embeddings <store> [--embeddings <store2>] \
       --corpus-stats corpus_stats.pkl \
       [--stock sequence-matching/stock_phrase_prefixes.txt]
@@ -144,7 +144,7 @@ def main():
     ap.add_argument("--embeddings", action="append", required=True)
     ap.add_argument("--corpus-stats", required=True)
     ap.add_argument("--stock",
-                    default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                          "sequence-matching", "stock_phrase_prefixes.txt"))
     ap.add_argument("--band-split", type=float, default=0.80)
     args = ap.parse_args()

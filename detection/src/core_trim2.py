@@ -1,20 +1,20 @@
 """Core-trim v2: JOINT line alignment between the two sides of a pair.
 
-Fixes three flaws of core_trim.py flagged in scholar review:
+Fixes three flaws of the first core_trim (retired 2026-12) flagged in scholar review:
   1. line-vs-whole-segment scoring (blurry)  -> line-by-line cosine matrix
   2. independent per-side trimming           -> one Smith-Waterman local
      alignment yields BOTH cores from the same path
   3. no lexical anchoring                    -> shared rare-syllable IDF
      bonus added to each cell of the score matrix
 
-Same I/O contract as core_trim.py: reads a pairs CSV (schema autodetected),
+Same I/O contract as the first core_trim: reads a pairs CSV (schema autodetected),
 writes the same CSV plus core_a, core_b, core_tibetan_a, core_tibetan_b,
 trimmed_a, trimmed_b, similarity_core, norm_lev_core, core_status. No rows
 dropped, no pre-existing (non-output) column modified. No LLM: encoder
 cosines, corpus IDF and string metrics only.
 
 Algorithm per pair:
-  - split both sides into shad-delimited lines (core_trim.split_lines);
+  - split both sides into shad-delimited lines (split_lines, below);
     embed all unique cleaned lines once, L2-normalized
   - M[i,j] = cosine(line_i^a, line_j^b)
              + anchor_bonus * min(1, sharedRareIDF(i,j) / 3)
@@ -47,6 +47,7 @@ Algorithm per pair:
 import argparse
 import math
 import pickle
+import re
 import sys
 from pathlib import Path
 
@@ -55,11 +56,71 @@ import pandas as pd
 
 try:  # package-relative (python -m src.core_trim2 / -m detection.src.core_trim2)
     from .boost import nlev
-    from .core_trim import clean_line, detect_schema, split_lines
 except ImportError:  # standalone: python detection/src/core_trim2.py
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from boost import nlev
-    from core_trim import clean_line, detect_schema, split_lines
+
+# Line helpers, from the first core_trim (one span per pair, cosine floor; retired
+# 2026-12, in git history as detection/src/core_trim.py).
+# (ewts_a, ewts_b, tib_a, tib_b) column names per known schema
+_SCHEMAS = [
+    ("parallel_a", "parallel_b", "text_tibetan_a", "text_tibetan_b"),
+    ("text_a_ewts", "text_b_ewts", "text_a_tibetan", "text_b_tibetan"),
+]
+
+MIN_LINE_SYL = 4  # lines shorter than this are glued to the previous line
+
+
+_CLEAN_EDGES = re.compile(r"^[\s/།]+|[\s/།]+$")
+
+
+def clean_line(line: str) -> str:
+    """Line text without surrounding shads/space — for embedding and counting."""
+    return _CLEAN_EDGES.sub("", str(line))
+
+
+def split_lines(text: str, tibetan: bool = False) -> list:
+    """Split on runs of shad, KEEPING each line's original shad run attached
+    (never fabricate or promote shads — their placement is data). Fragments
+    < MIN_LINE_SYL syllables are glued to the previous line so alignment
+    units stay meaningful."""
+    delim = r"(།+\s*)" if tibetan else r"(/+\s*)"
+    parts = re.split(delim, str(text))
+    lines = []
+    prefix = ""  # leading shad run attaches to the first real line
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        shad = parts[i + 1] if i + 1 < len(parts) else ""
+        if not seg.strip():
+            if lines:
+                lines[-1] += seg + shad
+            else:
+                prefix += seg + shad
+            continue
+        lines.append(prefix + seg + shad)
+        prefix = ""
+    if prefix:
+        if lines:
+            lines[-1] += prefix
+        else:
+            lines.append(prefix)
+    merged = []
+    for p in lines:
+        body = clean_line(p)
+        n_syl = len(body.split("་")) if tibetan else len(body.split())
+        if merged and (n_syl < MIN_LINE_SYL or not body):
+            merged[-1] += p
+        else:
+            merged.append(p)
+    return merged
+
+
+def detect_schema(columns) -> tuple:
+    for schema in _SCHEMAS:
+        if schema[0] in columns and schema[1] in columns:
+            return schema
+    raise SystemExit(
+        f"core_trim: no known text columns in input (have: {list(columns)})")
 
 def pick_device(arg: str) -> str:
     """'auto': GPU with the most free memory if any has > 4 GB free, else CPU."""

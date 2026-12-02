@@ -74,7 +74,7 @@ Examples:
     parser.add_argument(
         "--enricher",
         action="append",
-        choices=["wylie_levenshtein", "template", "mapping_type", "semantic_tier", "frame_coverage"],
+        choices=["wylie_levenshtein", "template", "mapping_type", "semantic_tier"],
         help="Enricher to apply (can be repeated)",
     )
 

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "anchored_zones.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "post" / "anchored_zones.py"
 FIELDS = ["segment_a_id", "segment_b_id", "similarity", "file_id_a", "file_id_b",
           "parallel_a", "parallel_b"]
 

@@ -1,0 +1,50 @@
+# A corpus run: all texts against each other, the platform's layers.
+#
+# scripts/corpus_run/run_corpus.sh ROOT writes ROOT/config.yaml from this file on top of
+# configs/production.yaml (every value written out, environment filled in) and takes all
+# its settings from there. Edit ROOT/config.yaml before a stage to change that run only.
+#
+# The environment variables are the launcher's inputs (its header explains them):
+#   RUN_DIR       the run folder (= ROOT)
+#   CORPUS        EWTS .txt corpus files ({file_id}.txt); offsets refer to these
+#   SEQ           sequence-matching CSV over the same files (the surface channel)
+#   CORPUS_STATS  corpus syllable statistics (scripts/inputs/build_corpus_stats.py)
+#
+# Only paths and corpus-scale machine settings are set here; the method is production.yaml.
+
+segmentation:
+  input_file: "${RUN_DIR}/input.jsonl"      # scripts/inputs/build_input_jsonl.py over CORPUS
+  output_dir: "${RUN_DIR}/segmentation"
+  workers: 32
+
+embedding:
+  input_dir: "${RUN_DIR}/segmentation/exclusive/Full_Files"
+  output_dir: "${RUN_DIR}/embedding"
+  device: "cuda"
+
+detection:
+  data_dir: "${RUN_DIR}/embedding/embeddings_by_line"
+  output_path: "${RUN_DIR}/detection/parallels.csv"
+  batch_size: 100000              # texts per batch: the whole corpus in one GPU index
+  device: "cuda"
+  max_lines_per_file: 200000      # never 0 at corpus scale (buffers every match in RAM)
+
+surface:
+  corpus_dir: "${CORPUS}"
+  matches_csv: "${SEQ}"           # the corpus-wide sequence-matching output, not a new run
+
+post:
+  enabled: false                  # run_pipeline's post stage holds the whole pairs CSV in memory;
+                                  # the launcher runs the same chain sharded by text pair
+                                  # (corpus_zone_driver.py) with the values below
+  rank:
+    corpus_stats: "${CORPUS_STATS}"
+
+enriching:
+  input:
+    path: "${RUN_DIR}/detection/parallels_boosted.csv"
+  output:
+    path: "${RUN_DIR}/enriching/parallels_enriched.csv"
+
+char_offsets:
+  corpus_dir: "${CORPUS}"

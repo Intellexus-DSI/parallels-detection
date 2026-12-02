@@ -4,7 +4,7 @@ With torch < 2.7 and triton >= 3.5 installed side by side (the eimtest server's 
 torch 2.6.0, triton 3.6.0) any Hugging Face model load crashes inside torch._inductor
 (AttrsDescriptor ImportError). Nothing here uses triton, so it is hidden from Python.
 
-run_pipeline.py and scripts/run_corpus.sh put this folder on PYTHONPATH for every child
+run_pipeline.py and scripts/corpus_run/run_corpus.sh put this folder on PYTHONPATH for every child
 process; Python imports sitecustomize at start-up. In a matching environment it does
 nothing. Versions are read from package metadata, so torch is not imported here.
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 def get_root_dir() -> Path:
     """Get the pipeline root directory."""
-    return Path(__file__).parent.parent.absolute()
+    return Path(__file__).resolve().parents[2]
 
 
 def purge_directory(path: Path, keep_gitkeep: bool = True) -> int:
@@ -53,9 +53,9 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python scripts/purge.py              # Purge all stage outputs
-  python scripts/purge.py --all        # Also purge input data
-  python scripts/purge.py --stage segmentation  # Purge only segmentation
+  python scripts/tools/purge.py              # Purge all stage outputs
+  python scripts/tools/purge.py --all        # Also purge input data
+  python scripts/tools/purge.py --stage segmentation  # Purge only segmentation
         """,
     )
 

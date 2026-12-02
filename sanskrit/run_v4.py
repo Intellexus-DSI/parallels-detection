@@ -16,9 +16,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_jr  # noqa: E402
-from paths import data  # noqa: E402
+from paths import out  # noqa: E402
 
-BASE = data("skt_v4_rerun_2026-12-01")
+BASE = out("skt_v4_rerun_2026-12-01")
 
 SETS = {
     "siddhi": dict(
@@ -35,7 +35,7 @@ SETS = {
         texts=[("j_sakarasiddhi", "JSS"), ("j_sakarasamgraha", "JSG"),
                ("r_prajnaparamitopadesa", "RPU"), ("r_muktavali", "RMV")],
         pairs=[("JSS", "JSG"), ("RPU", "RMV")],
-        root=data("harunaga_texts_2026-11-10"), match="within_run",
+        root=out("harunaga_texts_2026-11-10"), match="within_run",
         title="Jñānaśrīmitra × Jñānaśrīmitra and Ratnākaraśānti × Ratnākaraśānti — parallels"),
 }
 

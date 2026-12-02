@@ -18,10 +18,9 @@ import bisect, csv, json, os
 from collections import defaultdict
 from sw_dedup import sw, syls_of, toks, tn, SYL, KEYS
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-PAR = os.path.join(BASE, "out", "parallels")
-from paths import SKT_HOME  # noqa: E402
-EMB = os.path.join(SKT_HOME, "out", "emb")
+from paths import SKT_OUT  # noqa: E402
+EMB = os.path.join(SKT_OUT, "emb")
+PAR = os.path.join(SKT_OUT, "parallels")      # was <code dir>/out/parallels before 2026-12-02
 
 # MAX_OCC 24 ~= the old char-gram cap of 12: stride-3 sampling saw only ~1/3
 # of a gram's true occurrences, so the nominal 12 capped ~3x more in reality.
@@ -40,7 +39,7 @@ def main():
            for fid, ss in segs.items()}
     # absolute word-token offset of each segment (toks() of the whole text), so a
     # match's aligned core can be placed: tok_a0/tok_a1 etc. (half-open), used by
-    # the Tibetan surface-coverage rule (repo scripts/seq_exclude.py)
+    # the Tibetan surface-coverage rule (repo scripts/post/seq_exclude.py)
     cum = {}
     for fid, ss in segs.items():
         c, n = [], 0

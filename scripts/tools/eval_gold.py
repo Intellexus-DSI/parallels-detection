@@ -3,9 +3,9 @@
 
 The gold sheet is a scholar-made alignment table (rows = aligned passages,
 column 2 = text A wylie, column 3 = text B wylie; column 1 = row label).
-Default: scripts/data/gold_d829_d106.csv — 46 aligned passages between
-D829 (mDo dgongs pa 'dus pa, ch. 45) and D106 (Samdhinirmocana, ch. 10)
-from the collaborators' Google Sheet (downloaded 2026-08-11).
+The D829 <-> D106 sheet (46 aligned passages between D829, mDo dgongs pa 'dus pa ch. 45,
+and D106, Samdhinirmocana ch. 10; Jingyi's Google Sheet, downloaded 2026-08-11) is on the
+data disk: $PARALLELS_DATA_ROOT/repo_local_files_2026-12-02/scripts/data/gold_d829_d106.csv.
 
 Works on any of the pipeline's shapes:
   - detection/boost output   (file_id_a/b, parallel_a/b)
@@ -18,19 +18,17 @@ passage (for regions, the test is reversed: gold 3-grams inside the region
 text, since regions are larger than gold rows).
 
 Usage:
-  python scripts/eval_gold.py results.csv --file-a D829 --file-b D106
-  python scripts/eval_gold.py regions.csv --regions
+  python scripts/tools/eval_gold.py results.csv --gold GOLD.csv --file-a D829 --file-b D106
+  python scripts/tools/eval_gold.py regions.csv --gold GOLD.csv --regions
 """
 
 import argparse
 import csv
 import re
 import sys
-from pathlib import Path
 
 csv.field_size_limit(10 ** 8)
 
-DEFAULT_GOLD = Path(__file__).parent / "data" / "gold_d829_d106.csv"
 
 
 def norm_syls(text):
@@ -97,7 +95,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("results", help="pipeline output CSV to score")
-    ap.add_argument("--gold", default=str(DEFAULT_GOLD))
+    ap.add_argument("--gold", required=True,
+                    help="gold sheet CSV (not in the repo: docs/DATA.md, section 4)")
     ap.add_argument("--file-a", default="D829")
     ap.add_argument("--file-b", default="D106")
     ap.add_argument("--containment", type=float, default=0.45)

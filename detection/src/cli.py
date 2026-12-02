@@ -68,8 +68,8 @@ Examples:
     parser.add_argument(
         "--threshold",
         type=float,
-        default=0.85,
-        help="Similarity threshold (default: 0.85)",
+        default=0.75,
+        help="Similarity threshold (default: 0.75, production)",
     )
     parser.add_argument(
         "--k",
@@ -122,7 +122,7 @@ Examples:
     parser.add_argument(
         "--matches-per-file-pair",
         type=int,
-        default=0,
+        default=10,
         help="Cap matches at top-M per (query segment, target FILE) instead of a global per-segment cap (0 = disabled). Prevents large texts in the index from crowding small-text pairs out of a segment's match list. Overrides --max-matches-per-segment when set.",
     )
     parser.add_argument(
@@ -134,7 +134,7 @@ Examples:
     parser.add_argument(
         "--min-match-syl",
         type=int,
-        default=0,
+        default=10,
         help="Drop matches unless BOTH sides have at least this many syllables (0 = disabled). Short segments carry too little content to verify.",
     )
     parser.add_argument(

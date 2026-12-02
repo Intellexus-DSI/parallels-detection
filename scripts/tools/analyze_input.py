@@ -29,7 +29,7 @@ def analyze_file(input_path: str):
         "empty_text": 0
     }
     
-    # Thresholds from pipeline_config.yaml
+    # segmenter limit (segmentation stage)
     MAX_CHARS = 350
     
     with open(input_path, "r", encoding="utf-8") as f:

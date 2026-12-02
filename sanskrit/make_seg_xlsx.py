@@ -18,9 +18,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data  # noqa: E402
+from paths import data, out  # noqa: E402
 
-BASE = data("skt_v4_rerun_2026-12-01")
+BASE = out("skt_v4_rerun_2026-12-01")
 DATE = "2026-12-01"
 NAME = sys.argv[1]
 ROOT = os.path.join(BASE, NAME)

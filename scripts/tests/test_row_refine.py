@@ -5,7 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "post"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deliverables"))
 from row_refine import completion, core_mask, split_units  # noqa: E402
 from zone_align import local_dedup  # noqa: E402
 

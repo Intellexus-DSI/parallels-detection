@@ -1,5 +1,5 @@
 """Jñānaśrīmitra (JSS, JSG) x Ratnākaraśānti (RPU, RMV): semantic pair run with the
-Tibetan production settings (parallels-detection-new, pipeline_config_production.yaml),
+Tibetan production settings (parallels-detection-new, configs/production.yaml),
 Sanskrit hooks only where the language requires them.
 
 Stage           Tibetan production                         here
@@ -21,7 +21,7 @@ post            zones -> align -> refine -> recut ->        skt_post.py --surfac
                 surface rule on rows -> near-quote split    order; Sanskrit string/lexical gates)
 Only J x R text pairs are matched (not JSS x JSG, not RPU x RMV).
 
-Data: $PARALLELS_DATA_ROOT/harunaga_texts_2026-11-10/jr_run/ (emb, stores, parallels, zones).
+Data: $PARALLELS_OUT_ROOT/harunaga_texts_2026-11-10/jr_run/ (emb, stores, parallels, zones).
 Stages: units embed stores detect surface split rank post   (default: all)
 embed and post need CUDA_VISIBLE_DEVICES (one free GPU, ~18 GB).
 """
@@ -39,10 +39,10 @@ from collections import defaultdict
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
-from paths import REPO, data, default_hf_home  # noqa: E402
+from paths import REPO, default_hf_home, out  # noqa: E402
 default_hf_home()
 
-HI = data("harunaga_texts_2026-11-10")
+HI = out("harunaga_texts_2026-11-10")
 JR = os.path.join(HI, "jr_run")
 EMB, PAR = os.path.join(JR, "emb"), os.path.join(JR, "parallels")
 STORE = os.path.join(PAR, "stores")
@@ -210,7 +210,7 @@ def stage_surface():
 
 
 def stage_split():
-    subprocess.run([PY, "-B", os.path.join(REPO, "scripts", "seq_exclude.py"), "filter-segments",
+    subprocess.run([PY, "-B", os.path.join(REPO, "scripts", "post", "seq_exclude.py"), "filter-segments",
                     os.path.join(PAR, "pairs.csv"), "--index", os.path.join(PAR, "surface_index.pkl"),
                     "--offsets", os.path.join(PAR, "segment_token_offsets.csv"),
                     "-o", os.path.join(PAR, "pairs_semantic.csv"),
@@ -220,7 +220,7 @@ def stage_split():
 
 # ---------------------------------------------------------------- rank + post
 def stage_rank():
-    subprocess.run([PY, "-B", os.path.join(REPO, "scripts", "fast_pair_rank.py"),
+    subprocess.run([PY, "-B", os.path.join(REPO, "scripts", "post", "fast_pair_rank.py"),
                     os.path.join(PAR, "pairs_semantic.csv"),
                     "-o", os.path.join(PAR, "pairs_semantic_ranked.csv"),
                     "--embeddings", STORE, "--corpus-stats", os.path.join(PAR, "corpus_stats.pkl"),

@@ -2,7 +2,7 @@
 """Convert Tibetan Unicode text files to Wylie transliteration.
 
 Usage:
-    python scripts/convert_tibetan.py INPUT_DIR OUTPUT_DIR
+    python scripts/inputs/convert_tibetan.py INPUT_DIR OUTPUT_DIR
 """
 
 import argparse

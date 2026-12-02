@@ -66,7 +66,7 @@ sys.modules["triton"] = None          # torch_env triton 3.6 breaks HF model loa
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import REPO, SCRIPTS, default_hf_home  # noqa: E402
+from paths import DELIVERABLES, REPO, SCRIPTS, default_hf_home  # noqa: E402
 default_hf_home()
 sys.path.insert(0, os.path.join(REPO, "detection", "src"))
 sys.path.insert(0, SCRIPTS)
@@ -329,7 +329,7 @@ def main():
     if "deliver" in steps:
         if not os.path.exists(refined) and not args.surface_index:
             split_near_quote(aligned, os.path.join(out, "aligned_near_quote.csv"))
-        subprocess.run([py, "-B", os.path.join(SCRIPTS, "make_zone_deliverables.py"),
+        subprocess.run([py, "-B", os.path.join(DELIVERABLES, "make_zone_deliverables.py"),
                         zones_csv, refined if os.path.exists(refined) else aligned,
                         "--title", args.title,
                         "-o", os.path.join(out, args.basename)], check=True)

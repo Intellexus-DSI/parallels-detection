@@ -27,7 +27,7 @@ were not sent or forwarded before Goody left, ask the person for the thread.
    This needs a commentary → root list, which does not exist yet.
 3. **Re-run one corrected text against the corpus.** There is no turnkey path:
    `run_corpus.sh FILES=` runs a subset all-vs-all, not one-vs-all.
-   `scripts/query_vs_corpus_detect.py` is the closest starting point. Its last use was
+   `scripts/tools/query_vs_corpus_detect.py` is the closest starting point. Its last use was
    `kunjing_pad_dkar_2026-11-02`, whose scripts are templates.
 4. Jingyi's examples for point 25 (bad semantic ranking).
 
@@ -125,6 +125,6 @@ encoder on judged pairs (see DECISIONS, "Standing rules").
 ## Code not in the repo
 
 One-off scripts of finished studies stay in the `code/` folders of their run directories on the
-data disk (for example `bampo_study_2026-11-11`, `pairs_2026-11-16/d3319_d3454/deliverables/build_xlsx.py`, now generalised as `scripts/make_pair_xlsx.py`;
+data disk (for example `bampo_study_2026-11-11`, `pairs_2026-11-16/d3319_d3454/deliverables/build_xlsx.py`, now generalised as `scripts/deliverables/make_pair_xlsx.py`;
 `orna_2026-11-30`). They document how each deliverable was made, but they are not maintained.
 `~/skt_segmentation` (local git only) is history; the live Sanskrit code is `sanskrit/`.

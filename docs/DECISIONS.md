@@ -24,7 +24,7 @@ string matching cannot see. Everything below follows from that goal.
 | **Deliverables are in document order** (position in the first text, then the second), with the strength columns kept so readers can re-sort. | 2026-08-11 | Scholars read along the text; score order scatters passages from all over the work. |
 | **The delivery unit is the zone and its rows**, not isolated pairs. | 2026-10 (regions from 2026-09-07) | Genuine engagement forms runs; isolated pairs are where the noise is. Orna found flat pair lists ~85% non-matches. |
 | **Stock-phrase removal applies to prose only**; verse sides are exempt in both pipelines. | 2026-08-11 | A formula inside a metrical line is composed text, not boilerplate. Pairs where both sides are stock were 100% positive in the August audit. |
-| **Always use the fast ranker** (`scripts/fast_pair_rank.py`), also for Sanskrit. | 2026-09-15 | Same results as the exact `pair_rank.py` (Spearman 0.996, 100% band agreement on D829 ↔ D106), 28× faster. |
+| **Always use the fast ranker** (`scripts/post/fast_pair_rank.py`), also for Sanskrit. | 2026-09-15 | Same results as the exact `pair_rank.py` (Spearman 0.996, 100% band agreement on D829 ↔ D106), 28× faster. |
 | **No core trim in Sanskrit runs**: deliverables carry full segments. | 2026-09-15 | Goody's call for the Sanskrit scholars: full units are easier to judge than trimmed cores. |
 | **Each corpus run re-segments and re-embeds**; no store is reused. | 2026-11-30 | Stores from older runs had other segmentations; mixing them breaks offsets and ids. |
 
@@ -49,7 +49,7 @@ string matching cannot see. Everything below follows from that goal.
     longer uses (see "Standing rules"), so it does not argue for 0.80.
   - The paraphrases this project wants sit at 0.70–0.80.
   - Gold pairs have a median cosine of 0.75, and only 2 of the 46 reach 0.85.
-- **Text-pair studies use the same values** (0.75, chain 0.73; `pipeline_config.yaml`). The
+- **Text-pair studies use the same values** (0.75, chain 0.73; `configs/production.yaml`). The
   August 2026 "arm B" recipe (0.70, chain 0.68) raised D829 gold 30 → 32 but semantic-only
   precision 0.78 → 0.56, and is superseded.
 - **The match cap is per text pair** (`matches_per_file_pair: 10`), not global. With a global cap of 10 per segment, three
@@ -100,9 +100,19 @@ Ideas still open are in [OPEN_ISSUES.md](OPEN_ISSUES.md#ideas-not-yet-tried).
 ## Repository
 
 - **Never commit label data** (scholar or judged): it lives on the data disk ([DATA.md](DATA.md#4-labels)).
-- **No experiment configs in git.** Keep only the curated configs: `pipeline_config.yaml` and
-  `pipeline_config_production.yaml`. Local run configs for sequence matching go in the
-  ignored `sequence-matching/runs/`.
+- **One source for settings: `configs/production.yaml`.** Every run reads it (job configs set
+  paths and deliberate overrides only; `run_corpus.sh` writes it into `ROOT/config.yaml`), and
+  the scripts' flag defaults must equal it (`tests/test_settings.py`). Change a value there,
+  with its measurement, and nowhere else.
+- **No experiment configs in git.** Keep only `configs/production.yaml`, `pair_study.yaml`
+  and `corpus.yaml`. Local run configs for sequence matching go in the ignored
+  `sequence-matching/runs/`.
+- **Retired features stay retired** (regions, families, symmetric cap, blacklist, the
+  containment surface rule, the first core trim, `frame_coverage`): each was off in
+  production and measured as no help; the code is in git history and `run_pipeline.py`
+  refuses configs that switch one on.
+- **Sanskrit runs write to `$PARALLELS_OUT_ROOT`**, never into the data root unless that is
+  set on purpose: the delivered run folders are inputs.
 - **No machine paths in tracked defaults.** Use repo-relative defaults or
   `${PARALLELS_DATA_ROOT}`.
 - The Derge corpus is still in git history (~268 MB of `.git`). A history rewrite would
