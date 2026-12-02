@@ -240,7 +240,8 @@ def align(args):
 
     todo = [d for d in shards(args.workdir, need="zones/zones.csv")]
     t0, failed = time.time(), []
-    with ThreadPoolExecutor(max_workers=args.gpu_jobs) as ex:
+    # with --merge-store in --align-args zone_align encodes nothing: --cpu-jobs at a time
+    with ThreadPoolExecutor(max_workers=args.cpu_jobs or args.gpu_jobs) as ex:
         for k, (name, status) in enumerate(ex.map(one, todo), 1):
             if status != "ok":
                 failed.append(name)
@@ -265,7 +266,9 @@ def cpu(args):
         steps = [
             (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv.part",
                                 "--embeddings", args.embeddings, "--corpus-stats", args.corpus_stats,
-                                "--band-split", "0.8", "--workers", "1"]
+                                "--band-split", "0.8", "--workers", "1",
+                                # rank only pairs that can form a zone with the settings below
+                                "--zone-filter", "8,3,0.75"]
              + (["--stock", args.stock] if args.stock else [])),
             (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones.part",
                                          "--gap", "8", "--zone-min", "3", "--anchor", "0.75",
@@ -305,6 +308,22 @@ def cpu(args):
 def refine(args):
     env = dict(os.environ)
     env.setdefault("OMP_NUM_THREADS", "2")
+    import queue
+    # re-cut slots: --recut-gpus "2:6,3:5" = 6 re-cuts on GPU 2 and 5 on GPU 3 at once;
+    # without it, --gpu-jobs on the GPU the environment points at
+    gpu_slots = queue.Queue()
+    if args.recut_gpus:
+        for spec in args.recut_gpus.split(","):
+            g, n = spec.split(":")
+            for _ in range(int(n)):
+                gpu_slots.put(g.strip())
+    else:
+        for _ in range(args.gpu_jobs):
+            gpu_slots.put(None)
+    n_gpu_slots = gpu_slots.qsize()
+    import threading
+    refine_slots = threading.Semaphore(max(1, args.cpu_jobs or args.gpu_jobs))
+    gpu_list = [spec.split(":")[0].strip() for spec in args.recut_gpus.split(",")] if args.recut_gpus else []
 
     def one(d):
         out = d / "refined.csv"
@@ -314,7 +333,12 @@ def refine(args):
         if not raw.exists():
             cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
                    args.embeddings, "-o", str(raw) + ".part", "--idf-pkl", args.corpus_stats] + args.refine_args
-            if run(cmd, d / "steps.log", env) != 0:
+            renv = dict(env)
+            if gpu_list:                    # row_refine also encodes: spread it over the GPUs
+                renv["CUDA_VISIBLE_DEVICES"] = gpu_list[int(d.name) % len(gpu_list)]
+            with refine_slots:              # each loads the encoder: --cpu-jobs at a time
+                rc = run(cmd, d / "steps.log", renv)
+            if rc != 0:
                 return d.name, "failed"
             Path(str(raw) + ".part").replace(raw)
         if args.recut:
@@ -324,7 +348,15 @@ def refine(args):
             cmd = [args.python, HERE / "row_recut.py", raw, "-o", str(out) + ".part", "--model", args.model]
             if args.offsets and args.corpus:
                 cmd += ["--offsets", args.offsets, "--corpus", args.corpus]
-            if run(cmd + args.recut_args, d / "steps.log", env) != 0:
+            g = gpu_slots.get()             # the re-cut encodes on a GPU: one slot each
+            try:
+                genv = dict(env)
+                if g is not None:
+                    genv["CUDA_VISIBLE_DEVICES"] = g
+                rc = run(cmd + args.recut_args, d / "steps.log", genv)
+            finally:
+                gpu_slots.put(g)
+            if rc != 0:
                 return d.name, "failed"
             Path(str(out) + ".part").replace(out)
             raw.unlink()
@@ -332,7 +364,8 @@ def refine(args):
 
     todo = shards(args.workdir, need="aligned.csv")
     t0, failed = time.time(), []
-    with ThreadPoolExecutor(max_workers=args.gpu_jobs) as ex:
+    # row_refine is CPU only: --cpu-jobs shards at a time, the GPU re-cut capped at --gpu-jobs
+    with ThreadPoolExecutor(max_workers=max(args.cpu_jobs, n_gpu_slots)) as ex:
         for k, (name, status) in enumerate(ex.map(one, todo), 1):
             if status != "ok":
                 failed.append(name)
@@ -342,30 +375,41 @@ def refine(args):
         sys.exit(f"refine: shards failed: {failed[:5]}")
 
 
+def _fit_keys(src):
+    """Distinct (file_id, segment text) keys on both sides of one pairs file."""
+    keys = set()
+    with open(src, newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        h = next(reader)
+        cols = [(h.index("file_id_a"), h.index("parallel_a")),
+                (h.index("file_id_b"), h.index("parallel_b"))]
+        for row in reader:
+            for fi, ti in cols:
+                keys.add((row[fi], row[ti]))
+    return keys
+
+
 def fit(args):
     """Template enricher's corpus statistic (4-gram document frequency over the
     distinct segment texts of ALL input pairs), streamed - the aligned rows are
     enriched later with this, so their template flags match a full-input run."""
     import pickle
     from collections import defaultdict
+    from multiprocessing import Pool
     sys.path.insert(0, str(HERE.parent / "enriching"))
     from src.enrichers.mapping_type import _ngrams, _tokenize_wylie
-    gram_files, fid_codes, seen = defaultdict(set), {}, set()
-    for src in args.pairs:
-        with open(src, newline="", encoding="utf-8") as f:
-            reader = csv.reader(f)
-            h = next(reader)
-            cols = [(h.index("file_id_a"), h.index("parallel_a")),
-                    (h.index("file_id_b"), h.index("parallel_b"))]
-            for row in reader:
-                for fi, ti in cols:
-                    key = (row[fi], row[ti])
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    code = fid_codes.setdefault(row[fi], len(fid_codes))
-                    for g in set(_ngrams(_tokenize_wylie(row[ti].strip()))):
-                        gram_files[g].add(code)
+    # the statistic depends only on the SET of distinct (file, segment text) keys:
+    # collect it per input file in parallel (one csv pass runs at ~18 MB/s, ~4 h for
+    # the ~250 GB of a corpus run), then count 4-grams once over the union
+    seen = set()
+    with Pool(max(1, min(args.jobs, len(args.pairs)))) as pool:
+        for keys in pool.imap_unordered(_fit_keys, args.pairs):
+            seen |= keys
+    gram_files, fid_codes = defaultdict(set), {}
+    for fid, text in seen:
+        code = fid_codes.setdefault(fid, len(fid_codes))
+        for g in set(_ngrams(_tokenize_wylie(text.strip()))):
+            gram_files[g].add(code)
     counts = {g: len(v) for g, v in gram_files.items() if len(v) > 1}
     tmp = Path(args.output + ".part")
     with open(tmp, "wb") as f:
@@ -581,6 +625,7 @@ def main():
     p = sub.add_parser("fit")
     p.add_argument("pairs", nargs="+")
     p.add_argument("-o", "--output", required=True)
+    p.add_argument("--jobs", type=int, default=16, help="input files read in parallel")
     p = sub.add_parser("enrich")
     p.add_argument("--workdir", required=True)
     p.add_argument("--config", required=True, help="pipeline config with an enriching block")
@@ -598,6 +643,11 @@ def main():
                        help="cpu: shards at a time. zone_align's merged beads load the encoder "
                             "(--merge-device auto = GPU when present): one model per worker")
         p.add_argument("--gpu-jobs", type=int, default=3)
+        p.add_argument("--recut-gpus", default="",
+                       help='refine: re-cut slots per GPU, e.g. "2:6,3:5" (overrides --gpu-jobs)')
+        p.add_argument("--cpu-jobs", type=int, default=0,
+                       help="align/refine: shards at a time for the CPU work (0 = --gpu-jobs); "
+                            "refine still runs at most --gpu-jobs re-cuts on the GPU at once")
         p.add_argument("--align-args", default="",
                        help="extra zone_align.py options, one quoted string")
         p.add_argument("--refine-args", default="",

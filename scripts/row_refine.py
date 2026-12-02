@@ -218,11 +218,15 @@ def main():
             p0 = seg_pos(r[f"segment_{s}_id"])   # a merged bead (zone_align span_*) uses n segments
             used.setdefault((tp, s), set()).update(range(p0, p0 + span_of(r, s)))
 
-    # units per row/side: (text, origin)
-    U, comp = [], []
-    for r in rows:
-        per, cp = {}, {}
-        for s, col_e, col_t in (("a", "parallel_a", "text_tibetan_a"), ("b", "parallel_b", "text_tibetan_b")):
+    # units per row/side: (text, origin). Each row's completion depends only on its
+    # own row, `used` and the store texts, so rows are visited grouped by the side's
+    # text (2026-12-02: in zone order a shard jumped between ~1,900 texts and the LRU
+    # store reloaded texts thousands of times: 40+ min per shard instead of ~3);
+    # results are written back by row index, so the output is unchanged.
+    U, comp = [{} for _ in rows], [{} for _ in rows]
+    for s, col_e, col_t in (("a", "parallel_a", "text_tibetan_a"), ("b", "parallel_b", "text_tibetan_b")):
+        for i in sorted(range(len(rows)), key=lambda i: rows[i][f"file_id_{s}"]):
+            r, per, cp = rows[i], U[i], comp[i]
             fid, p = r[f"file_id_{s}"], seg_pos(r[f"segment_{s}_id"])
             p_end = p + span_of(r, s) - 1
             pre = suf = pre_t = suf_t = ""
@@ -239,8 +243,6 @@ def main():
             per[s] = ([(u, -1) for u in split_units(pre)] + [(u, 0) for u in split_units(r[col_e])]
                       + [(u, 1) for u in split_units(suf)])
             cp[s] = {"pre": pre, "suf": suf, "pre_tib": pre_t, "suf_tib": suf_t}
-        U.append(per)
-        comp.append(cp)
 
     from core_trim2 import load_idf, pick_device
     idf = load_idf(args.idf_pkl) if args.idf_pkl and Path(args.idf_pkl).exists() else None

@@ -192,8 +192,9 @@ def _recut_boundaries(bnd, encode, window, margin, min_syl):
 
 
 class Encoder:
-    def __init__(self, model_name, device="auto", batch_size=64):
+    def __init__(self, model_name, device="auto", batch_size=64, fp16=False):
         self.model_name, self.device, self.batch_size = model_name, device, batch_size
+        self.fp16 = fp16
         self.model, self.cache = None, {}
 
     def prefetch(self, texts):
@@ -203,6 +204,8 @@ class Encoder:
                 from sentence_transformers import SentenceTransformer
                 self.model = SentenceTransformer(
                     self.model_name, device=None if self.device == "auto" else self.device)
+                if self.fp16 and str(self.model.device).startswith("cuda"):
+                    self.model.half()       # ~2x on the GPU; cosines move by ~1e-3
             V = self.model.encode(need, batch_size=self.batch_size, convert_to_numpy=True,
                                   normalize_embeddings=True, show_progress_bar=False)
             self.cache.update(zip(need, V.astype(np.float32)))
@@ -268,6 +271,8 @@ def main():
     ap.add_argument("--margin", type=float, default=0.02,
                     help="per-row cosine gain a move needs (the pair needs 2x)")
     ap.add_argument("--min-syl", type=int, default=4, help="syllables each piece keeps")
+    ap.add_argument("--fp16", action="store_true", help="encode in half precision on the GPU")
+    ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--offsets", help="segment_char_offsets.csv (add_char_offsets.py build)")
     ap.add_argument("--corpus", help="EWTS corpus dir for --offsets")
     args = ap.parse_args()
@@ -279,7 +284,8 @@ def main():
     for col in ("parallel_a", "parallel_b", "segment_a_id", "segment_b_id", "file_id_a", "file_id_b"):
         if col not in fields:
             sys.exit(f"row_recut: {args.rows} has no {col} column")
-    moves = recut(rows, Encoder(args.model, args.device), args.window, args.margin, args.min_syl)
+    moves = recut(rows, Encoder(args.model, args.device, args.batch_size, args.fp16), args.window, args.margin,
+                  args.min_syl)
     mapper = CharMapper(args.offsets, args.corpus) if args.offsets and args.corpus else None
     new = ["recut_a", "recut_b", "recut_shift_a", "recut_shift_b", "recut_gain"]
     if mapper:

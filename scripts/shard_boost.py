@@ -28,6 +28,7 @@ import csv
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -39,6 +40,46 @@ REPO = Path(__file__).resolve().parents[1]
 
 def shard_of(fa, fb, n):
     return int(hashlib.blake2b(f"{fa}\x00{fb}".encode(), digest_size=4).hexdigest(), 16) % n
+
+
+def _split_one(job):
+    """Rows of one input file -> one part file per shard (no header). Returns (header, rows)."""
+    src, i, shards, tmp = job
+    n = 0
+    with open(src, newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        ia, ib = header.index("file_id_a"), header.index("file_id_b")
+        outs = [open(os.path.join(tmp, f"c{i:05d}_s{s:03d}.csv"), "w", newline="", encoding="utf-8")
+                for s in range(shards)]
+        writers = [csv.writer(fo) for fo in outs]
+        for row in reader:
+            writers[shard_of(row[ia], row[ib], shards)].writerow(row)
+            n += 1
+        for fo in outs:
+            fo.close()
+    return header, n
+
+
+def _relabel(job):
+    """Copy one boosted shard to its final file with chain ids prefixed by the shard."""
+    out, final, k = job
+    tmp = final + ".part"
+    n = 0
+    with open(out, newline="", encoding="utf-8") as f, \
+            open(tmp, "w", newline="", encoding="utf-8") as fo:
+        reader = csv.reader(f)
+        header = next(reader)
+        ic = header.index("chain_id")
+        w = csv.writer(fo)
+        w.writerow(header)
+        for row in reader:
+            if row[ic] and re.match(r"^c\d+$", row[ic]):
+                row[ic] = f"s{k:02d}-{row[ic]}"
+            w.writerow(row)
+            n += 1
+    os.replace(tmp, final)
+    return n
 
 
 def main():
@@ -56,6 +97,8 @@ def main():
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--shards", type=int, default=8)
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--split-jobs", type=int, default=16,
+                    help="processes splitting the inputs into shards (one input file each)")
     ap.add_argument("--python", default=sys.executable)
     args = ap.parse_args(argv)
 
@@ -72,28 +115,33 @@ def main():
         for p in wd.glob("shard_*"):        # a different input: no old shard or output is valid
             p.unlink()
     if not all(p.exists() for p in paths):
-        outs, writers, header, n = [], [], None, 0
-        for src in args.inputs:
-            with open(src, newline="", encoding="utf-8") as f:
-                reader = csv.reader(f)
-                h = next(reader)
+        # one worker per input file writes that file's rows of every shard to its own part
+        # file; the parts are then concatenated per shard in input order, so the shard files
+        # are byte-identical to a sequential split (csv parsing at ~18 MB/s per process made
+        # the sequential split of a 205 GB corpus run take ~3 h)
+        from multiprocessing import Pool
+        tmp = wd / "split_parts"
+        tmp.mkdir(exist_ok=True)
+        jobs = [(src, i, args.shards, str(tmp)) for i, src in enumerate(args.inputs)]
+        header, n = None, 0
+        with Pool(max(1, min(args.split_jobs, len(jobs)))) as pool:
+            for h, k in pool.imap(_split_one, jobs):
                 if header is None:
                     header = h
-                    ia, ib = h.index("file_id_a"), h.index("file_id_b")
-                    for p in paths:
-                        fo = open(str(p) + ".part", "w", newline="", encoding="utf-8")
-                        w = csv.writer(fo)
-                        w.writerow(header)
-                        outs.append(fo)
-                        writers.append(w)
                 elif h != header:
-                    sys.exit(f"shard_boost: {src} has a different header")
-                for row in reader:
-                    writers[shard_of(row[ia], row[ib], args.shards)].writerow(row)
-                    n += 1
-        for fo, p in zip(outs, paths):
-            fo.close()
+                    sys.exit("shard_boost: inputs have different headers")
+                n += k
+        for s, p in enumerate(paths):
+            with open(str(p) + ".part", "w", newline="", encoding="utf-8") as fo:
+                csv.writer(fo).writerow(header)
+            with open(str(p) + ".part", "ab") as fo:
+                for i in range(len(jobs)):
+                    part = tmp / f"c{i:05d}_s{s:03d}.csv"
+                    with open(part, "rb") as fi:
+                        shutil.copyfileobj(fi, fo, 1 << 24)
+                    part.unlink()
             Path(str(p) + ".part").replace(p)
+        tmp.rmdir()
         stamp.write_text(json.dumps(sig))
         print(f"shard_boost: {n:,} detection pairs -> {args.shards} shards "
               f"({time.time() - t0:.0f}s)", flush=True)
@@ -131,23 +179,13 @@ def main():
     if args.output_dir:
         od = Path(args.output_dir)
         od.mkdir(parents=True, exist_ok=True)
-        n = 0
-        for k, (p, out) in enumerate(done):
-            final = od / f"parallels_boosted_{k:02d}.csv"
-            tmp = Path(str(final) + ".part")
-            with open(out, newline="", encoding="utf-8") as f, \
-                    open(tmp, "w", newline="", encoding="utf-8") as fo:
-                reader = csv.reader(f)
-                header = next(reader)
-                ic = header.index("chain_id")
-                w = csv.writer(fo)
-                w.writerow(header)
-                for row in reader:
-                    if row[ic] and re.match(r"^c\d+$", row[ic]):
-                        row[ic] = f"s{k:02d}-{row[ic]}"
-                    w.writerow(row)
-                    n += 1
-            tmp.replace(final)
+        # shards are relabelled in parallel: one csv pass per process runs at ~18 MB/s, so
+        # the ~250 GB of a corpus run took ~4 h one shard after another
+        from multiprocessing import Pool
+        jobs = [(str(out), str(od / f"parallels_boosted_{k:02d}.csv"), k)
+                for k, (p, out) in enumerate(done)]
+        with Pool(max(1, min(args.split_jobs, len(jobs)))) as pool:
+            n = sum(pool.map(_relabel, jobs, chunksize=1))
         for p, out in done:
             p.unlink(missing_ok=True)
             out.unlink(missing_ok=True)

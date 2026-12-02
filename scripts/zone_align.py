@@ -370,10 +370,14 @@ class MergeEmbedder:
     """Unit-norm embeddings of two adjacent segments read as one text, encoded
     on demand with the pipeline's model and cached per (file, position)."""
 
-    def __init__(self, model_name, device="auto", batch_size=64):
+    def __init__(self, model_name, device="auto", batch_size=64, seg_paths=None):
         self.model_name, self.device, self.batch_size = model_name, device, batch_size
         self.model = None
         self.cache = {}
+        # --merge-store: File_ID -> segments csv; its line_*_bigrams.npy (embed_bigrams.py)
+        # holds every bigram of the text, so nothing is encoded here
+        self.seg_paths = seg_paths
+        self.n_loaded = 0
 
     def _encode(self, texts):
         if self.model is None:
@@ -389,6 +393,14 @@ class MergeEmbedder:
         need = sorted({p for p in positions if (fid, p) not in self.cache and p in pos and p + 1 in pos})
         if not need:
             return
+        if self.seg_paths and fid in self.seg_paths:
+            bpath = self.seg_paths[fid].replace("_segments.csv", "_bigrams.npy")
+            if os.path.exists(bpath):
+                B = np.load(bpath, mmap_mode="r")
+                for p in need:
+                    self.cache[(fid, p)] = np.array(B[pos[p]], dtype=np.float32)
+                self.n_loaded += len(need)
+                return
         texts = [rows[pos[p]]["Segmented_Text_EWTS"].rstrip() + " "
                  + rows[pos[p + 1]]["Segmented_Text_EWTS"].lstrip() for p in need]
         for p, v in zip(need, self._encode(texts)):
@@ -624,6 +636,10 @@ def main():
                     help="encoder for merged segments (the pipeline's embedding model)")
     ap.add_argument("--merge-device", default="auto")
     ap.add_argument("--merge-batch-size", type=int, default=64)
+    ap.add_argument("--merge-store", action="store_true",
+                    help="read merged-segment embeddings from the stores' line_*_bigrams.npy "
+                         "(scripts/embed_bigrams.py) instead of encoding them; texts without "
+                         "the file are still encoded")
     args = ap.parse_args()
 
     stores = load_stores(args.embeddings)
@@ -634,7 +650,8 @@ def main():
               file=sys.stderr)
     merger = None
     if args.merge_beads:
-        merger = MergeEmbedder(args.merge_model, args.merge_device, args.merge_batch_size)
+        merger = MergeEmbedder(args.merge_model, args.merge_device, args.merge_batch_size,
+                               seg_paths=stores.paths if args.merge_store else None)
         need = {}
         for zi, z in enumerate(zones):
             if zi not in keep_zones:
@@ -647,6 +664,9 @@ def main():
         for fid, positions in need.items():
             rows_f, _, pos_f = stores[fid]
             merger.prepare(fid, rows_f, pos_f, positions)
+        if merger.n_loaded:
+            print(f"zone_align: {merger.n_loaded:,} merged-segment embeddings read from "
+                  f"the bigram store", file=sys.stderr)
         print(f"zone_align: {len(merger.cache):,} merged-segment embeddings for "
               f"{len(need)} texts", file=sys.stderr)
     n_gated = n_subfloor = n_merged = n_fill = n_revert = 0

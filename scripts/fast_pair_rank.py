@@ -293,6 +293,13 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--exact-svd-below", type=int, default=3000)
     ap.add_argument("--svd-rows", type=int, default=6000)
+    ap.add_argument("--zone-filter", default=None, metavar="GAP,ZONE_MIN,ANCHOR",
+                    help="rank only text pairs that can form an anchored_zones zone with these "
+                         "settings (its hub filter + clustering, run on the pair's own rows); "
+                         "the other pairs' rows are left out of the output. Zones depend only "
+                         "on a pair's own rows and csls10 is computed per pair, so zones are "
+                         "identical; the percentile columns (comboB, comboBT) are then ranks "
+                         "over the kept rows only")
     ap.add_argument("--block-cells", type=float, default=5e7,
                     help="text pairs with more segment-pair cells than this are scored "
                          "block-wise (bounded memory; same values) instead of via the "
@@ -311,6 +318,30 @@ def main():
     groups = defaultdict(list)
     for i, r in enumerate(rows):
         groups[(r["file_id_a"], r["file_id_b"])].append(i)
+    if args.zone_filter:
+        # 2026-12-01 corpus run: 77% of text pairs in a shard cannot form a zone (most
+        # hold 1-2 matches) yet cost as much as any pair (full-text ABTT SVD + CSLS)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import anchored_zones as AZ
+        gap, zmin, anchor = args.zone_filter.split(",")
+        gap, zmin, anchor = int(gap), int(zmin), float(anchor)
+        keep_fp = set()
+        for fp, idxs in groups.items():
+            prs = [{"_ia": AZ.seg_index(rows[i]["segment_a_id"]),
+                    "_ib": AZ.seg_index(rows[i]["segment_b_id"]),
+                    "_sim": float(rows[i]["similarity"]), "_pair": fp} for i in idxs]
+            if any(len(g) >= zmin and max(m["_sim"] for m in g) >= anchor
+                   for g in AZ.cluster(AZ.hub_filter(prs, gap=gap), gap)):
+                keep_fp.add(fp)
+        n_before = len(rows)
+        kept_rows = [i for fp in keep_fp for i in groups[fp]]
+        kept_rows.sort()
+        rows = [rows[i] for i in kept_rows]
+        print(f"fast_pair_rank: zone filter keeps {len(keep_fp):,} of {len(groups):,} text pairs "
+              f"({len(rows):,} of {n_before:,} rows)", file=sys.stderr)
+        groups = defaultdict(list)
+        for i, r in enumerate(rows):
+            groups[(r["file_id_a"], r["file_id_b"])].append(i)
     jobs = []
     for fp, idxs in groups.items():
         pts = sorted({(rows[i]["_ia"], rows[i]["_ib"]) for i in idxs})

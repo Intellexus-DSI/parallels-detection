@@ -14,12 +14,20 @@
 #   SPLIT_MAP   split_mapping.json (surface file names of split texts -> ids) for merge_matches
 #   EMB_GPUS    GPUs for embedding workers, e.g. "1 2"        (default: "$GPU")
 #   GPU         GPU for detection, boost, align, refine        (default 0)
-#   GPU_JOBS    concurrent align/refine processes on GPU       (default 3; ~2.5 GB each)
+#   GPU_JOBS    concurrent re-cuts on the GPU in refine          (default 3; ~2.5 GB each)
+#   ALIGN_JOBS  zone_align shards at a time (CPU only with the bigram store) (default 16)
+#   REFINE_JOBS refine shards at a time (row_refine on CPU)     (default 12)
+#   RECUT_GPUS  re-cut slots per GPU, e.g. "2:6,3:5" (default: GPU_JOBS on GPU)
 #   CPU_WORKERS rank+zones shards at a time                    (default 20)
 #   PART_JOBS   partition processes                            (default 12)
 #   ZONE_SHARDS zone-work shards (by text pair)                (default 512)
-#   BOOST_SHARDS boost shards (each loads the corpus embeddings on the GPU, run one at a time)
-#                                                              (default 16)
+#   BOOST_SHARDS boost shards (each loads the whole corpus embeddings) (default 16)
+#   BOOST_DEVICE cuda | cpu: where boost chains. Chaining is one tiny dot product per
+#               step: CPU torch is 2.4x faster per step than a GPU round trip and output
+#               is identical (2026-11-30, 30k-row check), and needs no GPU memory, so
+#               several shards can run at once                 (default cuda)
+#   BOOST_JOBS  boost shards at a time; cuda: 1 (each holds 11.5 GB of embeddings on
+#               the GPU), cpu: ~6 (each ~20 GB RAM)            (default 1)
 #   PY          python (default /opt/anaconda3/envs/torch_env/bin/python)
 #   HF_HOME     HF cache holding the encoder (default /media/eimtest/data/goody/hf_home)
 #   KEEP_CHUNKS 1 = keep detection chunks after boost          (default 0: deleted, ~200 GB)
@@ -53,9 +61,15 @@ FILES=${FILES:-}; SPLIT_MAP=${SPLIT_MAP:-}
 GPU=${GPU:-0}; EMB_GPUS=${EMB_GPUS:-$GPU}; GPU_JOBS=${GPU_JOBS:-3}
 CPU_WORKERS=${CPU_WORKERS:-20}; PART_JOBS=${PART_JOBS:-12}
 ZONE_SHARDS=${ZONE_SHARDS:-512}; BOOST_SHARDS=${BOOST_SHARDS:-16}; KEEP_CHUNKS=${KEEP_CHUNKS:-0}
+BOOST_DEVICE=${BOOST_DEVICE:-cuda}; BOOST_JOBS=${BOOST_JOBS:-1}
+ALIGN_JOBS=${ALIGN_JOBS:-16}; REFINE_JOBS=${REFINE_JOBS:-12}; RECUT_GPUS=${RECUT_GPUS:-}
 PY=${PY:-/opt/anaconda3/envs/torch_env/bin/python}
 export HF_HOME=${HF_HOME:-/media/eimtest/data/goody/hf_home}
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# numpy asks for transparent huge pages on big arrays; on a fragmented shared box every
+# such allocation stalls in kernel compaction (2026-11-30: 80 MB took 42 s, detection
+# spent an hour loading). Plain pages are as fast here and never stall.
+export NUMPY_MADVISE_HUGEPAGE=0
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 MODEL=Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2
 STOCK=$REPO/sequence-matching/stock_phrase_prefixes.txt
@@ -165,10 +179,13 @@ boost() {
     shopt -s nullglob
     local chunks=("$DET"/parallels_[0-9]*.csv)
     [ ${#chunks[@]} -gt 0 ] || { echo "no detection chunks in $DET"; return 1; }
+    # one thread per CPU job: the chain step is a 768-d dot product, extra threads only contend
+    OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
     $PY scripts/shard_boost.py "${chunks[@]}" --output-dir "$BOOSTED" --workdir "$ROOT/boost_work" \
-        --shards "$BOOST_SHARDS" -- --data-dir "$EMB" --chain-threshold 0.73 --window-threshold 0 \
+        --shards "$BOOST_SHARDS" --jobs "$BOOST_JOBS" \
+        -- --data-dir "$EMB" --chain-threshold 0.73 --window-threshold 0 \
         --threshold 0.75 --min-norm-lev 0.0 --min-match-syl 10 --min-match-syl-verse 0 \
-        --formulaic-max-files 0 --model "$MODEL" --device cuda || return 1
+        --formulaic-max-files 0 --model "$MODEL" --device "$BOOST_DEVICE" || return 1
     [ "$KEEP_CHUNKS" = 1 ] || rm -f "${chunks[@]}"
 }
 stage boost boost
@@ -186,7 +203,11 @@ stage partition $PY scripts/corpus_zone_driver.py partition "${PAIRS[@]}" --work
 ZARGS=(--workdir "$ZW" --embeddings "$EMB" --corpus-stats "$CORPUS_STATS" --stock "$STOCK")
 ALIGN="--tau 0.65 --min-norm-lev 0.55 --gate-mode route --min-zone-strength 0.25 --keep-top-zones 5 \
 --min-zone-excl 0.2 --lemma-run 5 --max-vocab-overlap 0.6 --local-dedup-window 30 \
---merge-model $MODEL --merge-mode extend --merge-pen 0.02 --merge-pen2 0.05 --fill-floor 0.75 --merge-device cuda"
+--merge-model $MODEL --merge-mode extend --merge-pen 0.02 --merge-pen2 0.05 --fill-floor 0.75 --merge-device cuda \
+--merge-store"
+# --merge-store: zone_align reads the bigram embeddings embed_bigrams.py wrote into the store
+# (stage `bigrams`) instead of re-encoding ~150k per shard (2026-12-01: ~16 min of GPU per
+# shard, ~68 h for 512 shards; the whole corpus has ~3.8M bigrams, ~2 h once)
 gpu_stage() {   # a shared GPU can OOM a few shards: finished shards are kept, retry with fewer jobs
     local name=$1; shift
     local jobs=$GPU_JOBS
@@ -199,8 +220,11 @@ gpu_stage() {   # a shared GPU can OOM a few shards: finished shards are kept, r
 }
 stage cpu env OMP_NUM_THREADS=1 $PY scripts/corpus_zone_driver.py cpu "${ZARGS[@]}" \
     --workers "$CPU_WORKERS" --min-pair-rows 1 --skip-align
-gpu_stage align $PY scripts/corpus_zone_driver.py align "${ZARGS[@]}" --align-args "$ALIGN"
-gpu_stage refine $PY scripts/corpus_zone_driver.py refine "${ZARGS[@]}" --offsets "$LOOKUP" \
+stage bigrams $PY scripts/embed_bigrams.py "$EMB" --model "$MODEL" --device cuda
+gpu_stage align $PY scripts/corpus_zone_driver.py align "${ZARGS[@]}" --align-args "$ALIGN" \
+    --cpu-jobs "$ALIGN_JOBS"
+gpu_stage refine $PY scripts/corpus_zone_driver.py refine "${ZARGS[@]}" --offsets "$LOOKUP" --cpu-jobs "$REFINE_JOBS" \
+    ${RECUT_GPUS:+--recut-gpus "$RECUT_GPUS"} \
     --corpus "$CORPUS" --model "$MODEL" --recut-args "--window 10 --margin 0.02 --min-syl 4 --device cuda"
 stage enrich $PY scripts/corpus_zone_driver.py enrich --workdir "$ZW" --config "$ROOT/config.yaml" \
     --template-index "$TEMPLATE" --jobs 16
