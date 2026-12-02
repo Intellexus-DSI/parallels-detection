@@ -75,6 +75,13 @@ def stage_embed():
     se.OUT, se.EMB, se.MIN_NORM_CHARS = JR, EMB, 0      # Tibetan segments are never dropped
     sys.argv = ["sanskrit_embed.py"] + [k for k, _ in TEXTS]
     se.main()
+    # give the ~16 GB of Qwen back to the GPU: the post stage loads it again in a
+    # subprocess, and two copies do not fit on a 24 GB card
+    import gc
+    import torch
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 # ---------------------------------------------------------------- stores

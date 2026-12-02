@@ -5,7 +5,9 @@ new person needs. As of 2026-12-02.
 
 ## Access checklist
 
-Before working on the project, a new person needs all of these. Goody grants or arranges
+Before working on the project, a new person needs all of these. If one was not arranged before
+Goody left: the server admin (root) can grant the eimtest items; the Intellexus org owners the
+GitHub, Hugging Face and Drive items. Goody grants or arranges
 them before leaving:
 
 | Access | For | Notes |
@@ -25,7 +27,7 @@ them before leaving:
 - **Root disk** (`/`, 1.8 TB NVMe): shared and nearly full. **Write nothing there**: no
   outputs, temp files or caches. A corpus run once filled it to 0 and died. Set
   `final_output_dir: null` (or a data-disk path) in run configs, and point `sort -T`,
-  `TMPDIR` and pip / uv caches at the data disk.
+  `TMPDIR` (pytest's temp folders too), `PIP_CACHE_DIR` and `UV_CACHE_DIR` at the data disk.
 - **Data disk** (`/media/eimtest/data`, 11 TB, also `/data`): everything goes here. **After
   a reboot it is not mounted again automatically** (no fstab entry). Jobs then die, and
   `/media/eimtest/data` silently resolves to the root disk. Write nothing until the server
@@ -38,7 +40,10 @@ Two options:
 1. **Your own environment** (recommended): `./install.sh` in a fresh Python 3.10 venv (see
    the top-level README). On this server, put the venv and the uv / pip caches on the data
    disk, e.g. `UV_CACHE_DIR=$PARALLELS_DATA_ROOT/caches/uv uv venv --seed -p 3.10 …`.
-   A verified example is `/media/eimtest/data/goody/envs/parallels-verify`.
+   A verified example is `/media/eimtest/data/goody/envs/parallels-verify`. When you start a
+   pipeline script by hand (not through `run_pipeline.py` / `run_corpus.sh`), also
+   `export PYTHONPATH=<repo>/pyshim`: it turns off `torch.compile`, which otherwise crashes the
+   Tibetan encoder on GPU in a venv without Python headers (eimtest's system Python 3.10).
 2. **The shared conda env** `/opt/anaconda3/envs/torch_env`, which production used. It
    belongs to another user and can change under you. Its torch 2.6 does not work with the
    triton 3.6 someone installed there, so every model load crashes unless triton is
@@ -71,10 +76,12 @@ export NUMPY_MADVISE_HUGEPAGE=0
   running next to the restarted one. Re-running the same command resumes (`ROOT/state/*.done`).
 - **openpyxl's `ws.max_row` scans every cell**: calling it per row makes workbook builders
   quadratic (hours at 100k rows). Keep your own row counter.
-- **Several Qwen-8B copies on one 24 GB card run out of memory.** That happens, for example,
-  when the align and refine steps of `sanskrit/skt_post.py` run in one process, or when
-  too many `row_refine` workers share a card. Run those steps as separate processes, or
-  cap the jobs per GPU.
+- **Two Qwen-8B copies do not fit on one 24 GB card.** `sanskrit/run_v4.py` / `run_jr.py` free
+  the embedding model before the post stage loads it again (fixed 2026-12-02; before that,
+  running all stages in one go ran out of memory). In the corpus run, cap the `row_refine`
+  jobs per GPU (`REFINE_JOBS`, `RECUT_GPUS`).
+- **`run_corpus.sh` needs `GPU=` (and `EMB_GPUS=`)** set to free cards; it refuses to start
+  without them.
 - **rclone** sometimes hits Drive's `RATE_LIMIT_EXCEEDED`: retry with `--tpslimit 2`.
 - `echo "$(date) $?"` prints the status of `date`, not of your command; save `$?` first.
 

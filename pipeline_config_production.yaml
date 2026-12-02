@@ -25,8 +25,10 @@
 #   PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover RUN_DIR=/media/eimtest/data/goody/parallels_handover/my_run \
 #     python run_pipeline.py --config pipeline_config_production.yaml
 # Build ${RUN_DIR}/input.jsonl first: scripts/build_input_jsonl.py <corpus dir> -o ...
-# For thousands of texts use scripts/run_corpus.sh (same values, sharded); this file is the
-# text-pair / subset recipe and the record of why each value is what it is.
+# For thousands of texts use scripts/run_corpus.sh (same values, sharded). This file is the
+# record of why each value is what it is, and the recipe for a few hundred texts (post off,
+# core_trim on). For a TEXT-PAIR STUDY use pipeline_config.yaml instead (same values, post on,
+# core_trim off): SEMANTIC_PIPELINE.md, "Text-pair study recipe".
 #
 # Uses model weights sha 4565cce (HF-modified 2026-07-26) of Tib-Bi-Dharma-v2.
 # Everything below runs without any LLM stage; enrichers add ranking/metric
@@ -59,9 +61,11 @@ detection:
   output_path: "${RUN_DIR}/detection/parallels.csv"
   threshold: 0.75                   # the 0.75-0.80 band is MORE semantic than >=0.80 (0.30 vs
                                     # 0.23 semantic-only); 0.80 loses 92% of semantic pairs.
-                                    # 0.70 (+ chain 0.68) is the text-pair study recipe: D829
-                                    # gold 30 -> 32 at lower semantic-only P (0.78 -> 0.56).
-  batch_size: 4464                  # single batch: whole (corrected) corpus in one GPU index
+                                    # 0.70 (+ chain 0.68, "arm B") was the August 2026 text-pair
+                                    # recipe, superseded: D829 gold 30 -> 32 but semantic-only P
+                                    # 0.78 -> 0.56. Pair studies since use 0.75 / chain 0.73.
+  batch_size: 4464                  # single batch (all texts in one index): keep >= the number of
+                                    # texts (Derge files 4,464; platform corpus 4,556)
   skip_identical: true              # redundant with min_norm_lev (identical text scores 0);
                                     # kept as a cheap guard — no effect measured
   max_matches_per_segment: 0        # superseded by the per-text cap below

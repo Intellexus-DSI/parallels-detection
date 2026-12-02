@@ -114,6 +114,6 @@ and the platform used, and it removed most of the D3319 / D3454 opening.
 
 | Run | Result |
 |---|---|
-| D3319 ↔ D3454, pair pipeline (2026-11-30), corpus run (2026-12-02) and the 3-text fixture | 10 semantic / 8 near-quote / 29 surface rows (`tests/test_smoke.py`) |
+| D3319 ↔ D3454: pair study (`pairs_2026-11-16`, re-run 2026-11-30 and by a fresh install 2026-12-02), corpus run (2026-12-02) and the 3-text fixture | 10 semantic / 8 near-quote / 29 surface rows (`tests/test_smoke.py`) |
 | D1184 ↔ D1190, pair run 2026-11-02 | 3,500 semantic / 1,048 near-quote / 4,939 surface rows |
 | Corpus run 2026-11-30 → 2026-12-02 (4,556 Derge texts) | rows 10,608,201; near-quote 1,251,422; surface 882,290; merged parallels 10,621,174 |

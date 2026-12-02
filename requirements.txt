@@ -9,6 +9,7 @@
 torch==2.6.0
 sentence-transformers==5.1.2
 transformers==4.57.6
+accelerate==1.10.1          # sanskrit/sanskrit_embed.py loads Qwen with device_map
 huggingface-hub==0.36.2
 numpy==2.2.6
 scipy==1.15.3

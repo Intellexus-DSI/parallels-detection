@@ -16,23 +16,42 @@ server's traps).
 
 ## Setup
 
+On the eimtest server, first keep everything off the nearly full root disk: clone onto the
+data disk and send temp files and caches there too.
+
+```bash
+export PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover   # the project's data
+W=/media/eimtest/data/<you>; export TMPDIR=$W/tmp PIP_CACHE_DIR=$W/cache/pip UV_CACHE_DIR=$W/cache/uv
+mkdir -p $TMPDIR && cd $W
+```
+
+Then, on any machine:
+
 ```bash
 git clone --recursive https://github.com/Intellexus-DSI/parallels-detection.git
 cd parallels-detection
 python3.10 -m venv .venv && source .venv/bin/activate   # or: uv venv --seed -p 3.10 .venv
 ./install.sh                       # requirements, faiss, detect_and_convert submodule, unit tests
-python -m pytest tests/test_smoke.py   # whole pipeline on the 3-text fixture (~1.5 min, CPU)
+```
+
+The smoke test runs the whole pipeline on the 3-text fixture (~1.5 min on CPU). It needs the
+encoder, so point Hugging Face at a copy first:
+
+```bash
+export HF_HOME=$PARALLELS_DATA_ROOT/hf_home HF_HUB_OFFLINE=1   # eimtest; elsewhere: huggingface-cli login
+python -m pytest tests/test_smoke.py                           # must say "1 passed", not "1 skipped"
 ```
 
 Two private Intellexus resources are needed: the `detect_and_convert` GitHub repo and the
-Hugging Face encoder `Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2`. Details and the server
-environment: [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#setup).
+Hugging Face encoder `Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2`. Details:
+[SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#setup); the server, its traps and the access you
+need: [docs/SERVER.md](docs/SERVER.md).
 
 ## The three jobs
 
 | Job | How | Guide |
 |---|---|---|
-| **Text-pair study**: a few Tibetan texts → rows for scholars | `python run_pipeline.py --config pipeline_config.yaml` (the example runs on the fixture; change the INPUT paths), then `scripts/make_zone_deliverables.py` | [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md) |
+| **Text-pair study**: a few Tibetan texts → rows for scholars | `run_pipeline.py` with a copy of `pipeline_config.yaml`, then `scripts/make_pair_xlsx.py` | [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#text-pair-study-recipe) (step by step) |
 | **Corpus run**: all Derge texts against each other → the platform's layers | `scripts/run_corpus.sh ROOT` | its header; [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#the-two-kinds-of-run) |
 | **Sanskrit pair run** | `sanskrit/run_jr.py`, `sanskrit/run_v4.py` | [sanskrit/README.md](sanskrit/README.md) |
 

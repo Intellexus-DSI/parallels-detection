@@ -114,7 +114,7 @@ pinned encoder weights. Copy that model folder somewhere safe.
 
 | Path | What |
 |---|---|
-| `scholar_labels_dataset_2026-10-15/` | **The register of every scholar-labelled parallel**: 385 units from sources A–J. `scholar_parallels_unified.csv` (one row per judged unit), per-source CSVs `A_…` to `J_…`, `raw_sources/` (the returned docx/xlsx files), README. 470 MB with raw sources |
+| `scholar_labels_dataset_2026-10-15/` | **The register of every scholar-labelled parallel**: 385 units from sources A–E and G–J. `scholar_parallels_unified.csv` (one row per judged unit), per-source CSVs `A_…` to `J_…` (source F, Dorji's 200 stock-phrase marks, is only in `F_…csv`: they label phrases, not parallels), `raw_sources/` (the returned docx/xlsx files), README. 470 MB with raw sources |
 | `scholar_returns_2026-12-01/` | the two workbooks returned in November (Shanshan Jia, grammar; Yadi Qu, siddhi), already appended as sources I and J |
 | `repo_local_files_2026-12-02/scripts/data/gold_d829_d106.csv` | the D829 ↔ D106 gold sheet as `scripts/eval_gold.py` reads it (`--gold`); the same 46 pairs are source A of the register |
 | `section in D106 compared with D829, old translation and commentaries.xlsx` | Jingyi's multi-witness comparative sheet (source G) |
@@ -140,11 +140,14 @@ were deleted on 2026-10-17. Add a new review round with a small idempotent scrip
 **Irreplaceable:** the whole folder. A zip of the 2026-10-15 state is next to it, but it
 is missing sources H–J.
 
+Also hard to replace: `texts_derge_corpus_2026-10-05/` holds two hand fixes (§1); its only
+other copy is the zip in `archive/zips_2026-10-15/`.
+
 ### LLM-judged labels (calibration only)
 
 | Path | What |
 |---|---|
-| `improve/datasets/eval2_330.csv` | 330 pairs, 4-way (semantic / formulaic / lexical / unrelated); the only surviving copy of the July audit set |
+| `improve/datasets/eval2_330.csv` | 330 pairs, 4-way (semantic / formulaic / lexical / unrelated). **Irreplaceable**: the only surviving copy of the July audit set |
 | `improve/datasets/eval600.csv` | 600 D829 ↔ D106 pairs (August) |
 | `improve/datasets/big1000.csv`, `jingyi40.csv`, `nygb120.csv`, `zones_judged270.csv`, … | other judged sets of the September study |
 | `judged_labels_2026-09-30/` | raw judge outputs of that study |
@@ -175,8 +178,21 @@ Delivered as `platform_delivery_2026-12-02/` (4 zips + README, 2.2 GB) to the Go
 folder "Parallels data for the platform 2026-12-02", shared with Nimrod. The README there
 explains every column to the platform team.
 
-Rebuild: `scripts/run_corpus.sh` with the §2 inputs, about 47 h on one GPU plus 32 cores
-(see its header and [SERVER.md](SERVER.md)).
+Rebuild: `scripts/run_corpus.sh` with the §2 inputs, in a **new** run folder, in the background:
+
+```bash
+P=$PARALLELS_DATA_ROOT
+PARALLELS_DATA_ROOT=$P CORPUS=$P/texts_derge_corpus_2026-10-05/corpus \
+  SEQ=$P/seqmatch_reclassified_2026-11-30/derge_split_all_vs_all.csv \
+  CORPUS_STATS=$P/improve/corpus_stats.pkl SPLIT_MAP=$P/texts_derge_corpus_2026-10-05/split_mapping.json \
+  GPU=<free> EMB_GPUS="<free> [<free>]" PY=$(which python) \
+  setsid nohup scripts/run_corpus.sh $P/corpus_run_<date> > $P/corpus_run_<date>.launcher.out 2>&1 &
+```
+
+Try it on a few dozen texts first (`FILES=list.txt`, ~10 min). The December run took 47 h on
+one 3090 plus 20–32 CPU workers, ~10 h of which went to slow paths fixed since: expect
+35–40 h. Peak disk 462 GB (delete `boosted/`, `zone_work/`, `tmp/` once `output/` is
+complete), RAM: keep 100+ GB free. See the launcher header and [SERVER.md](SERVER.md).
 
 Older corpus outputs: `archive/zips_2026-10-15/` (the October run: semantic "noseq" layer,
 sequence matching of 2026-10-07, texts) and `archive/merged_matches_2026-11-30/` (merged layer

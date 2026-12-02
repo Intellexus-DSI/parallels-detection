@@ -11,7 +11,8 @@ thresholds are in [docs/VALIDATION.md](../docs/VALIDATION.md).
 | study a few texts (scholar rows) | `run_pipeline.py --config pipeline_config.yaml` with `post.enabled: true`: it calls the post-chain scripts below in order |
 | run the whole corpus (platform layers) | `run_corpus.sh ROOT` (header lists the inputs and options) |
 | build `run_corpus.sh`'s inputs | `build_input_jsonl.py` (texts → input.jsonl), `build_corpus_stats.py` (CORPUS_STATS), `../sequence-matching/run_corpus_seqmatch.sh` (SEQ) |
-| make Word/CSV files for scholars | `make_zone_deliverables.py` on a post-chain `*_zones/` folder |
+| make the scholar workbook of a text-pair study | `make_pair_xlsx.py` on a post-chain `*_zones/` folder (recipe: SEMANTIC_PIPELINE.md) |
+| make Word/CSV zone and row files | `make_zone_deliverables.py`, once per channel file |
 | compare a few texts against the whole corpus | `query_vs_corpus_detect.py` (last used 2026-11-02; no turnkey launcher) |
 | score output against a gold sheet | `eval_gold.py --gold GOLD.csv` (gold sheets are not in the repo) |
 | run the tests | `python -m pytest` from the repo root |
@@ -48,7 +49,8 @@ The surface stage before the post chain uses `seq_exclude.py` (offsets rule, def
 
 | Script | Does |
 |---|---|
-| `make_zone_deliverables.py` | zone and row files (CSV + Word) from `zones.csv` / `aligned_refined.csv`: the current scholar format |
+| `make_pair_xlsx.py` | one xlsx with all three channels of a text-pair study, in text order, folios, wrap text: the current scholar format (D3319 ↔ D3454, Nov 2026) |
+| `make_zone_deliverables.py` | zone and row files (CSV + Word) from `zones.csv` + one rows CSV; run once per channel, with `--min-core-norm-lev 0` for near-quote and surface files (the default 0.45 moves near-verbatim rows out) |
 | `make_region_deliverables.py` | region-grouped files (format of Sept 2026; the older Sanskrit drivers use it) |
 | `make_pair_deliverables.py` | pair-level files from a ranked pairs CSV |
 | `hub_filter.py` | standalone hub filter (inside `anchored_zones.py` it runs anyway; the older Sanskrit drivers call it) |

@@ -6,7 +6,8 @@ Settled questions are in [DECISIONS.md](DECISIONS.md); people are in [PEOPLE.md]
 ## Waiting on people
 
 What was promised or sent and is still open. Check the status of each with the person
-named before acting on it.
+named before acting on it. The email drafts named here are in Goody's Gmail account; if they
+were not sent or forwarded before Goody left, ask the person for the thread.
 
 | What | With | State on 2026-12-02 |
 |---|---|---|
@@ -85,9 +86,6 @@ named before acting on it.
   Next levers: drop or flag zone-added rows in Sanskrit deliverables, and merge short units before
   alignment. The `is_pratika` gate in `skt_lex.py` catches some of the pratīkas, not all.
 - **The post-chain thresholds are Tibetan-calibrated** and not validated on Sanskrit gold.
-- **`skt_post.py` may run out of GPU memory when it aligns and refines in one process**: that loads two
-  Qwen-8B copies on a 24 GB card. A cache clear was added but never verified end to end. If it
-  still fails, run `--steps zones,align` and `--steps refine,deliver` as separate processes.
 - **The older driver `sanskrit_detect.py` still uses the old token/char lexical gates**, not `skt_lex`. These let the same near-quotes through.
 - **In the older drivers, the pair order must be alphabetical** (e.g. AKVy before KV), or the
   surface channel's authority silently does not apply. `run_jr.py` / `run_v4.py` are not affected.
@@ -127,6 +125,6 @@ encoder on judged pairs (see DECISIONS, "Standing rules").
 ## Code not in the repo
 
 One-off scripts of finished studies stay in the `code/` folders of their run directories on the
-data disk (for example `bampo_study_2026-11-11`, `pairs_2026-11-16/d3319_d3454/build_xlsx.py`,
+data disk (for example `bampo_study_2026-11-11`, `pairs_2026-11-16/d3319_d3454/deliverables/build_xlsx.py`, now generalised as `scripts/make_pair_xlsx.py`;
 `orna_2026-11-30`). They document how each deliverable was made, but they are not maintained.
 `~/skt_segmentation` (local git only) is history; the live Sanskrit code is `sanskrit/`.

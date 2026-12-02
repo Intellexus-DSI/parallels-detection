@@ -42,9 +42,16 @@ string matching cannot see. Everything below follows from that goal.
 ## Detection and the post chain
 
 - **Threshold 0.75 for detection.** Zone alignment then admits rows down to 0.65 inside a zone.
-  - Precision by band, D829 ↔ D106: 0.70–0.75 is ~47% positive, 0.75–0.80 is 75%, and ≥ 0.80 is 97%.
-  - Raising the threshold to 0.80 hurts: the paraphrases this project wants sit at 0.70–0.80.
+  - Semantic-only, the 0.75–0.80 band is *more* semantic than ≥ 0.80 (0.30 vs 0.23 on the corpus
+    audit): high cosines are mostly near-verbatim. 0.80 would lose 92% of the semantic pairs.
+  - Counting formulaic overlap as positive (the old grain, D829 ↔ D106), the bands look
+    different: 0.70–0.75 ~47%, 0.75–0.80 75%, ≥ 0.80 97%. That is the metric this project no
+    longer uses (see "Standing rules"), so it does not argue for 0.80.
+  - The paraphrases this project wants sit at 0.70–0.80.
   - Gold pairs have a median cosine of 0.75, and only 2 of the 46 reach 0.85.
+- **Text-pair studies use the same values** (0.75, chain 0.73; `pipeline_config.yaml`). The
+  August 2026 "arm B" recipe (0.70, chain 0.68) raised D829 gold 30 → 32 but semantic-only
+  precision 0.78 → 0.56, and is superseded.
 - **The match cap is per text pair** (`matches_per_file_pair: 10`), not global. With a global cap of 10 per segment, three
   huge commentaries crowded D106 out of D829's lists, and gold recall fell to 4/46.
   At corpus scale this gives ~275M detected pairs, which the sharded corpus path handles.

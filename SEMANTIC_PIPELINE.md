@@ -134,6 +134,41 @@ then runs `row_recut.py` and reports the re-cut char spans as each row's
 precision comes from: on scholar-reviewed pairs the aligned rows are far more
 reliable than raw detection pairs.
 
+### Text-pair study recipe
+
+Example: D3319 ↔ D3454, two translations of one work (the reference result is 10 semantic /
+8 near-quote / 29 surface rows). About 10 minutes on CPU, under a minute on a GPU: set
+`CUDA_VISIBLE_DEVICES` to a free GPU to use one.
+
+```bash
+P=$PARALLELS_DATA_ROOT; C=$P/texts_derge_corpus_2026-10-05/corpus
+RUN=/media/eimtest/data/<you>/pairs_<date>/d3319_d3454        # outside the repo, on the data disk
+mkdir -p $RUN && printf "D3319\nD3454\n" > $RUN/files.txt
+python scripts/build_input_jsonl.py $C -o $RUN/input.jsonl --files $RUN/files.txt
+sed -e "s#output/example/#$RUN/#g" -e "s#tests/fixture/input.jsonl#$RUN/input.jsonl#" \
+    -e "s#tests/fixture/corpus#$C#g" -e "s#corpus_stats: \"auto\"#corpus_stats: \"$P/improve/corpus_stats.pkl\"#" \
+    pipeline_config.yaml > $RUN/config.yaml
+python run_pipeline.py --config $RUN/config.yaml
+python scripts/make_pair_xlsx.py $RUN/detection/parallels_boosted_semantic_ranked_zones \
+    --corpus $C -o $RUN/D3319_D3454_matches.xlsx --title "D3319 <-> D3454, <date>"
+```
+
+- **Texts:** use the platform corpus (`texts_derge_corpus_2026-10-05/corpus`), so ids and char
+  offsets match the platform. `all_txt` differs for the 39 split texts. The surface stage may
+  point at the whole corpus folder: it links only the run's texts.
+- **Settings:** `pipeline_config.yaml` holds the production values for pair studies (threshold
+  0.75, chain 0.73, post on, core trim off). Do not take 0.70 / 0.68 ("arm B") from older notes.
+- **Rows:** `$RUN/detection/parallels_boosted_semantic_ranked_zones/`: `aligned_refined.csv`
+  (semantic), `aligned_refined_near_quote.csv`, `aligned_refined_surface.csv`, and `_all.csv`.
+- **Deliverable:** `make_pair_xlsx.py` writes the current scholar format, one workbook with all
+  three channels in text order. For Word files of zones and rows use
+  `scripts/make_zone_deliverables.py ZONES.csv ROWS.csv --title … -o …`, once per channel file,
+  with `--min-core-norm-lev 0` for the near-quote and surface files (its default 0.45 moves
+  near-verbatim rows out of the file).
+- **Expected warnings:** the `template` enricher says `is_template can never fire` on a few
+  texts, and sentence-transformers notes the model was saved with a newer version. Both are
+  harmless.
+
 ## The post chain
 
 `--stage post` turns raw segment pairs into rows a scholar can read. Each step

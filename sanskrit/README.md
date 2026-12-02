@@ -21,8 +21,27 @@ export CUDA_VISIBLE_DEVICES=<one free GPU, ~18 GB>      # embed and post stages 
 
 `paths.py` builds every data path from `PARALLELS_DATA_ROOT` and points `HF_HOME` at
 `$PARALLELS_DATA_ROOT/hf_cache` (Qwen3-Embedding-8B, 15 GB) unless `HF_HOME` is set.
-Python: the server's `torch_env` (hide triton: `sys.modules["triton"] = None`, see the
-top-level docs). Extra packages: `rapidfuzz`, `openpyxl`, `pandas`.
+Python: the repo's own environment (`./install.sh`, see the top-level README) has everything,
+including `accelerate`. The server's shared `torch_env` also works if triton is hidden
+(`PYTHONPATH=<repo>/pyshim`).
+
+**The scripts write into the delivered run folders.** Every driver reads its inputs and writes
+its outputs under the same `$PARALLELS_DATA_ROOT/<run folder>` (e.g.
+`skt_v4_rerun_2026-12-01/siddhi/run` and `/match`), so running them as is overwrites the
+delivered results. To re-run without touching them, give the scripts a scratch data root that
+links to the inputs:
+
+```bash
+S=/media/eimtest/data/<you>/skt_scratch; P=/media/eimtest/data/goody/parallels_handover
+mkdir -p $S/skt_v4_rerun_2026-12-01/{siddhi,shanshan} $S/harunaga_texts_2026-11-10
+ln -s $P/{skt_texts_2026-10-29,shanshan_texts_2026-10-20,hf_cache} $S/
+ln -s $P/harunaga_texts_2026-11-10/raw $S/harunaga_texts_2026-11-10/
+PARALLELS_DATA_ROOT=$S python sanskrit/seg_siddhi_v4.py
+diff -rq $S/skt_v4_rerun_2026-12-01/siddhi/run $P/skt_v4_rerun_2026-12-01/siddhi/run   # no output = identical
+```
+
+A new text set gets its own run folder (copy a `seg_*_v4.py` and the matching `run_v4.py`
+entry and change the folder names).
 
 ## The pipeline (v4, current)
 
@@ -65,6 +84,10 @@ raw text ──► segmenter ──► <key>_matcher_units.json ──► run_jr
    `make_review_xlsx.py` (carries Harunaga's comments to a new segmentation),
    `split_seg_xlsx.py` (splits a workbook that is too big to e-mail).
    `compare_labels.py <set>` tracks where earlier scholar labels land in a new run.
+
+Check after a change: re-run into a scratch root (above) and compare with the delivered
+run. On 2026-12-02 a fresh install reproduced the delivered siddhi segmentation byte for
+byte and the siddhi parallels workbook cell for cell (`run_v4.py siddhi`, ~10 min on one 3090).
 
 ## Older drivers (before v4)
 

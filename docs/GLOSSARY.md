@@ -65,4 +65,4 @@ Terms as this project uses them. Some differ from their everyday sense.
 | **Semantic-only precision** | Share of output rows that are genuine paraphrase parallels; formulaic, lexical and unrelated rows count as wrong. The metric. |
 | **S / Q / T / N** | Labels in the Sanskrit annotation sheets: S same point in other words; Q quotation or same wording; T same topic, different point; N unrelated. A separate column asks "worth showing?". |
 | **eval600, eval2, big1000, …** | LLM-judged label sets of 2026 (see [DATA.md](DATA.md#4-labels)); for comparing settings only. |
-| **Arm A / B / C** | Detection settings compared on D829 ↔ D106 in August 2026; arm B (threshold 0.70, chain 0.68, per-pair cap) is the "study recipe". |
+| **Arm A / B / C** | Detection settings compared on D829 ↔ D106 in August 2026. Arm B (threshold 0.70, chain 0.68, per-pair cap) was then the text-pair "study recipe"; it is superseded: pair studies now use the production 0.75 / chain 0.73 (`pipeline_config.yaml`). |

@@ -16,7 +16,7 @@
 #   FILES       list of file ids (one per line) to run on a subset (smoke tests)
 #   SPLIT_MAP   split_mapping.json (surface file names of split texts -> ids) for merge_matches
 #   EMB_GPUS    GPUs for embedding workers, e.g. "1 2"        (default: "$GPU")
-#   GPU         GPU for detection, boost, align, refine        (default 0)
+#   GPU         GPU for detection, boost, align, refine        (REQUIRED: a free one, see nvidia-smi)
 #   GPU_JOBS    concurrent re-cuts on the GPU in refine          (default 3; ~2.5 GB each)
 #   ALIGN_JOBS  zone_align shards at a time (CPU only with the bigram store) (default 16)
 #   REFINE_JOBS refine shards at a time (row_refine on CPU)     (default 12)
@@ -62,7 +62,8 @@ ROOT=$(mkdir -p "$1" && readlink -f "$1")
 : "${CORPUS_STATS:?set CORPUS_STATS (corpus statistics pickle)}"
 CORPUS=$(readlink -f "$CORPUS"); SEQ=$(readlink -f "$SEQ"); CORPUS_STATS=$(readlink -f "$CORPUS_STATS")
 FILES=${FILES:-}; SPLIT_MAP=${SPLIT_MAP:-}
-GPU=${GPU:-0}; EMB_GPUS=${EMB_GPUS:-$GPU}; GPU_JOBS=${GPU_JOBS:-3}
+: "${GPU:?set GPU= to a free GPU (check nvidia-smi; the server is shared)}"
+EMB_GPUS=${EMB_GPUS:-$GPU}; GPU_JOBS=${GPU_JOBS:-3}
 CPU_WORKERS=${CPU_WORKERS:-20}; PART_JOBS=${PART_JOBS:-12}
 ZONE_SHARDS=${ZONE_SHARDS:-512}; BOOST_SHARDS=${BOOST_SHARDS:-16}; KEEP_CHUNKS=${KEEP_CHUNKS:-0}
 BOOST_DEVICE=${BOOST_DEVICE:-cuda}; BOOST_JOBS=${BOOST_JOBS:-1}

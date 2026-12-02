@@ -122,8 +122,8 @@ enriching:
     - name: "wylie_levenshtein"
       enabled: true
       params: {}
-    - name: "template"
-      enabled: true
+    - name: "template"                # on a few texts it warns "is_template can never fire"
+      enabled: true                     # (needs min_df texts); expected, harmless
       params:
         min_df: 8
         min_coverage: 0.55
