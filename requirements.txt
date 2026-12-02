@@ -1,0 +1,28 @@
+# Everything the pipeline, scripts/, sequence-matching/ and sanskrit/ import.
+# Pinned to the versions of the environment the production runs used (eimtest server,
+# conda env torch_env, Python 3.10, 2026-12). Newer versions probably work but are untested.
+# install.sh installs this file, the GPU or CPU build of faiss, and the detect_and_convert
+# submodule.
+
+# torch: the default wheel is the CUDA 12.4 build on Linux. For a CPU-only machine use
+#   pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0
+sentence-transformers==5.1.2
+transformers==4.57.6
+huggingface-hub==0.36.2
+numpy==2.2.6
+scipy==1.15.3
+pandas==2.3.3
+pydantic==2.13.4
+PyYAML==6.0.3
+tqdm==4.67.3
+numba==0.65.1
+rapidfuzz==3.14.5
+python-Levenshtein==0.27.3
+biopython==1.88
+pyewts==0.2.0
+botok==1.1.6
+openpyxl==3.1.5
+python-docx==1.2.0
+scikit-learn==1.7.2
+pytest==9.1.1

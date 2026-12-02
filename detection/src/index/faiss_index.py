@@ -76,6 +76,9 @@ class FAISSIndex:
         cpu_index = faiss.IndexFlatIP(self.dimension)
 
         # Move to GPU if requested
+        if self.device == "cuda" and not hasattr(faiss, "StandardGpuResources"):
+            logger.warning("faiss has no GPU support (faiss-cpu installed): using the CPU index")
+            self.device = "cpu"
         if self.device == "cuda":
             self._gpu_resource = faiss.StandardGpuResources()
             self.index = faiss.index_cpu_to_gpu(self._gpu_resource, 0, cpu_index)

@@ -17,6 +17,7 @@ Data flow:
 import argparse
 import csv
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -32,6 +33,14 @@ def _cfg(config: dict, key: str) -> dict:
     """A config block as a dict. A block holding only comments loads as None
     (pipeline_config.yaml's char_offsets:), so .get(key, {}) is not enough."""
     return config.get(key) or {}
+
+def use_pyshim(root_dir: Path) -> None:
+    """Child processes import pyshim/sitecustomize.py (hides an incompatible triton)."""
+    shim = str(root_dir / "pyshim")
+    paths = os.environ.get("PYTHONPATH", "").split(os.pathsep) if os.environ.get("PYTHONPATH") else []
+    if shim not in paths:
+        os.environ["PYTHONPATH"] = os.pathsep.join([shim] + paths)
+
 
 def get_python_executable(root_dir: Path) -> str:
     """Get the Python executable, preferring venv if available."""
@@ -216,6 +225,32 @@ def run_detection(config: dict, root_dir: Path) -> int:
 
 
 DEFAULT_EMBED_MODEL = "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
+# Encoder weights every production result was made with (HF commit, modified 2026-07-26).
+# Production runs load offline from a cache at this commit; check_encoder_revision warns
+# when a run would load anything else (e.g. a fresh download after the HF repo changed).
+PINNED_ENCODER_REVISIONS = {DEFAULT_EMBED_MODEL: "4565cce1c0ec1185b8829f1c28396aac42aa05e2"}
+
+
+def check_encoder_revision(model: str) -> None:
+    pinned = PINNED_ENCODER_REVISIONS.get(model)
+    if not pinned:
+        return
+    try:
+        from huggingface_hub import model_info, try_to_load_from_cache
+        cached = try_to_load_from_cache(model, "config.json")
+        if isinstance(cached, str):          # .../snapshots/<commit>/config.json
+            rev = Path(cached).parent.name
+            where = "local cache"
+        elif os.environ.get("HF_HUB_OFFLINE") == "1":
+            return
+        else:
+            rev, where = model_info(model).sha, "Hugging Face"
+    except Exception:
+        return
+    if rev != pinned:
+        logging.warning("Encoder %s from the %s is at commit %s, not %s (the weights behind "
+                        "all production results): scores will differ from earlier runs.",
+                        model, where, rev[:7], pinned[:7])
 
 
 def _derived_path(path: Path, suffix: str) -> Path:
@@ -676,11 +711,21 @@ def run_post(config: dict, root_dir: Path) -> int:
         if rc:
             return rc
 
-    rank = post.get("rank", {})
+    rank = dict(post.get("rank", {}))
     if rank.get("enabled", False):
         if not rank.get("corpus_stats"):
-            logging.error("post.rank needs corpus_stats (IDF pickle)")
+            logging.error("post.rank needs corpus_stats (IDF pickle, or \"auto\")")
             return 1
+        if rank["corpus_stats"] == "auto":
+            # Statistics of this run's own texts (scripts/build_corpus_stats.py). Fine for a
+            # small study or a smoke test; production uses corpus-wide statistics.
+            auto = data_dir.parent / "corpus_stats.pkl"
+            if not auto.exists():
+                rc = run_command([python_exe, str(scripts / "build_corpus_stats.py"), str(data_dir),
+                                  "-o", str(auto)], cwd=root_dir)
+                if rc:
+                    return rc
+            rank["corpus_stats"] = str(auto.resolve())
         args = ["--embeddings", str(data_dir),
                 "--corpus-stats", str(root_dir / rank["corpus_stats"]),
                 "--band-split", str(rank.get("band_split", 0.80)),
@@ -812,7 +857,6 @@ def run_regions(config: dict, root_dir: Path) -> int:
     logging.info("STAGE 3d: REGIONS (passage aggregation)")
     logging.info("=" * 60)
 
-    det_config = _cfg(config, "detection")
     reg_config = _cfg(config, "regions")
     in_path = resolve_detection_input(config, root_dir, through=("boost", "surface"))
     out_path = _derived_path(in_path, "_regions")
@@ -916,12 +960,12 @@ def run_enriching(config: dict, root_dir: Path) -> int:
     logging.info("=" * 60)
 
     enr_config = _cfg(config, "enriching")
-    enr_in = enr__cfg(config, "input").get("path")
+    enr_in = _cfg(enr_config, "input").get("path")
     input_path = resolve_detection_input(
         config, root_dir, through=("boost", "surface", "core_trim"),
         start=(root_dir / enr_in) if enr_in else None,
     )
-    output_path = root_dir / enr__cfg(config, "output").get("path", "enriching/output/parallels_enriched.csv")
+    output_path = root_dir / _cfg(enr_config, "output").get("path", "enriching/output/parallels_enriched.csv")
 
     if not input_path.exists():
         logging.error(f"Input file not found: {input_path}")
@@ -937,13 +981,13 @@ def run_enriching(config: dict, root_dir: Path) -> int:
     enr_cfg = {
         "input": {
             "path": str(input_path),
-            "format": enr__cfg(config, "input").get("format", "csv"),
+            "format": _cfg(enr_config, "input").get("format", "csv"),
         },
         "output": {
             "path": str(output_path),
-            "format": enr__cfg(config, "output").get("format", "csv"),
-            "max_lines_per_file": enr__cfg(config, "output").get("max_lines_per_file", 0),
-            "encoding": enr__cfg(config, "output").get("encoding", "utf-16-le"),
+            "format": _cfg(enr_config, "output").get("format", "csv"),
+            "max_lines_per_file": _cfg(enr_config, "output").get("max_lines_per_file", 0),
+            "encoding": _cfg(enr_config, "output").get("encoding", "utf-16-le"),
         },
         "enrichers": enrichers_cfg if enrichers_cfg else [
             {"name": "wylie_levenshtein", "enabled": True, "params": {}},
@@ -1099,6 +1143,7 @@ Examples:
 
     # Determine root directory
     root_dir = Path(__file__).parent.absolute()
+    use_pyshim(root_dir)
 
     # Load configuration
     config_path = root_dir / args.config if not args.config.is_absolute() else args.config
@@ -1110,6 +1155,7 @@ Examples:
         config = yaml.safe_load(f)
 
     logging.info(f"Loaded configuration from: {config_path}")
+    check_encoder_revision(_cfg(config, "embedding").get("model", DEFAULT_EMBED_MODEL))
 
     # Determine which stages to run
     skip_stages = set(args.skip or [])
@@ -1165,11 +1211,12 @@ Examples:
         elif stage == "detection":
             exit_code = run_detection(config, root_dir)
             if exit_code == 0:
-                logging.info(f"Detection output available in: {root_dir / 'detection/output'}")
+                logging.info(f"Detection output: {root_dir / _cfg(config, 'detection').get('output_path', 'detection/output/parallels.csv')}")
         elif stage == "enriching":
             exit_code = run_enriching(config, root_dir)
             if exit_code == 0:
-                logging.info(f"Enriching output available in: {root_dir / 'enriching/output'}")
+                logging.info("Enriching output: %s", root_dir / _cfg(_cfg(config, "enriching"), "output").get(
+                    "path", "enriching/output/parallels_enriched.csv"))
         elif stage == "char_offsets":
             exit_code = run_char_offsets(config, root_dir)
         else:
@@ -1203,7 +1250,8 @@ Examples:
     logging.info("=" * 60)
     logging.info("PIPELINE COMPLETE")
     logging.info("=" * 60)
-    logging.info(f"Results: {root_dir / 'output'}")
+    if config.get("final_output_dir"):
+        logging.info(f"Results copied to: {root_dir / config['final_output_dir']}")
 
     return 0
 

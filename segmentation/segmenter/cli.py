@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 from .config import Config, SegmentationConfig, OutputConfig, AzureConfig
-from .data import AzureDownloader
 from .pipeline import SegmentationPipeline
 
 
@@ -258,6 +257,8 @@ def handle_download(args: argparse.Namespace) -> int:
         return 1
 
     try:
+        from .data.azure_downloader import AzureDownloader  # optional dependency
+
         downloader = AzureDownloader(
             account_url=azure_config.account_url,
             sas_token=azure_config.sas_token,

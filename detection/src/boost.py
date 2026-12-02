@@ -233,7 +233,7 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
                 ) < min_norm_lev:
                     continue
                 added.append(make_row(seg, a, b, s, "chain", cid))
-    del t
+    t = None                    # release the GPU copy (sim() is not called after this)
     torch.cuda.empty_cache()
     return added, chain_of_seed, chain_counter
 

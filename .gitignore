@@ -116,3 +116,7 @@ nohup.out
 .pytest_cache/
 .ipynb_checkpoints/
 sequence-matching/bjornpixel/
+
+# Test fixture: 3 public-domain Derge texts (tests/fixture/README.md)
+!tests/fixture/
+!tests/fixture/**

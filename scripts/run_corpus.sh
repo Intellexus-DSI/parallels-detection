@@ -82,11 +82,10 @@ SEG=$ROOT/segmentation/exclusive/Full_Files/All_Segments.csv
 EMB=$ROOT/embedding/embeddings_by_line
 DET=$ROOT/detection; BOOSTED=$ROOT/boosted
 LOOKUP=$ROOT/segment_char_offsets.csv; IDX=$ROOT/seq_index.pkl; TEMPLATE=$ROOT/template_df.pkl
-mkdir -p "$ST" "$LG" "$OUT" "$ROOT/tmp" "$ROOT/pyshim"
+mkdir -p "$ST" "$LG" "$OUT" "$ROOT/tmp"
 export TMPDIR=$ROOT/tmp
-# torch_env's triton 3.6 breaks HF model loads: hide it in every child process
-echo 'import sys; sys.modules["triton"] = None' > "$ROOT/pyshim/sitecustomize.py"
-export PYTHONPATH=$ROOT/pyshim${PYTHONPATH:+:$PYTHONPATH}
+# pyshim/sitecustomize.py hides an incompatible triton (torch_env) in every child process
+export PYTHONPATH=$REPO/pyshim${PYTHONPATH:+:$PYTHONPATH}
 cd "$REPO"
 
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$LG/run.log"; }

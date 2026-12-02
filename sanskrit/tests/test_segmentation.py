@@ -11,6 +11,10 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import convert_harunaga as C  # noqa: E402
+
+if not os.path.isdir(C.RAW):
+    pytest.skip(f"Sanskrit raw texts not found at {C.RAW} (set PARALLELS_DATA_ROOT)",
+                allow_module_level=True)
 import metre as M  # noqa: E402
 from normalise import norm_for_match as N  # noqa: E402
 

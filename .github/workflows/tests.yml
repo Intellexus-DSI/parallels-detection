@@ -1,0 +1,26 @@
+# Lint for undefined names and run the unit tests on every push and pull request.
+# No GPU, no private model, no submodule: the end-to-end smoke test (tests/test_smoke.py)
+# and the Sanskrit segmenter tests skip here; run them on the server (README.md).
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Undefined names (catches broken renames)
+        run: |
+          pip install ruff
+          ruff check --select F821,F822,F823 --exclude detect_and_convert .
+      - name: Install (CPU)
+        run: |
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install "setuptools<81" wheel
+          pip install --no-build-isolation pyewts==0.2.0
+          pip install -r requirements.txt faiss-cpu==1.14.2
+      - name: Unit tests
+        run: python -m pytest -q -m "not smoke"

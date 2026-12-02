@@ -45,22 +45,31 @@ nothing is overwritten, so any stage can be re-run on its own.
 
 ## Setup
 
-Python 3.10+, a GPU for embedding and detection, 16+ GB RAM for large corpora.
+Python 3.10, 16+ GB RAM for large corpora; a GPU speeds up embedding and detection but the
+example runs on CPU. In a fresh venv or conda env:
 
 ```bash
-for d in segmentation embedding detection enriching; do (cd $d && pip install -e .); done
+./install.sh
 ```
+
+It installs `requirements.txt` (pinned to the versions production used), faiss (GPU build
+when `nvidia-smi` exists; `CPU=1` forces CPU builds) and the private `detect_and_convert`
+submodule (Tibetan Unicode → EWTS), then runs the unit tests. Two private Intellexus
+resources are needed: the `detect_and_convert` GitHub repo and the Hugging Face encoder
+`Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2` (`huggingface-cli login`; on the eimtest server
+it is cached: `HF_HOME=/media/eimtest/data/goody/hf_home HF_HUB_OFFLINE=1`). The stage
+folders are not pip-installed: `run_pipeline.py` runs each one from its own folder.
+
+Check the whole pipeline (about 1.5 minutes on CPU; the example config on the 3-text
+fixture must reproduce the production D3319 ↔ D3454 rows):
 
 ```bash
-pip install -r sequence-matching/requirements.txt
+python -m pytest tests/test_smoke.py
 ```
 
-Segmentation needs the private `detect_and_convert` submodule (Tibetan
-Unicode → EWTS):
-
-```bash
-git submodule update --init --recursive && (cd detect_and_convert && pip install -e .)
-```
+`pyshim/sitecustomize.py` is put on `PYTHONPATH` for every stage: it hides triton when an
+incompatible torch/triton pair is installed (the server's shared `torch_env`) and does
+nothing otherwise.
 
 ## Running
 
@@ -82,7 +91,7 @@ python run_pipeline.py --config pipeline_config.yaml --skip families --skip regi
 
 | File | Use |
 |------|-----|
-| `pipeline_config.yaml` | Default: relative paths, runs from a fresh clone |
+| `pipeline_config.yaml` | Example: production settings on the 3-text fixture in `tests/fixture`, outputs in `output/example/`. Runs from a fresh clone; change the paths marked INPUT for your own texts |
 | `pipeline_config_production.yaml` | Production settings, with the measurements behind each value in comments. Paths are machine-specific: edit before use |
 | `pipeline_config_semantic_derge.yaml` | Earlier Derge run, kept for reference. Paths are machine-specific |
 
@@ -91,7 +100,7 @@ python run_pipeline.py --config pipeline_config.yaml --skip families --skip regi
 No data is kept in this repository. Point the config at your own files:
 
 - `segmentation.input_file`: the texts as JSONL (see `segmentation/README.md`;
-  `scripts/convert_to_jsonl.py` converts raw input).
+  `scripts/build_input_jsonl.py` builds it from a folder of EWTS `.txt` files).
 - `surface.corpus_dir` / `char_offsets.corpus_dir`: the same texts as EWTS
   `.txt` files, one per text, named `{File_ID}.txt`.
 - `post.rank.corpus_stats`, `core_trim.idf_pkl`: corpus syllable statistics
@@ -179,6 +188,9 @@ Scholar-facing Word and CSV deliverables are built from these files with
 ## Tests
 
 ```bash
-python -m pytest scripts/tests embedding/tests segmentation/tests sequence-matching/test_stock_phrases.py
-PARALLELS_DATA_ROOT=/path/to/data python -m pytest sanskrit/tests   # needs the Sanskrit raw texts
+python -m pytest                  # everything (pytest.ini); smoke + Sanskrit tests skip without model/data
+python -m pytest -m "not smoke"   # unit tests only, seconds
 ```
+
+The Sanskrit segmenter tests need `PARALLELS_DATA_ROOT` (the raw texts). GitHub Actions
+(`.github/workflows/tests.yml`) runs the undefined-name lint and the unit tests on every push.

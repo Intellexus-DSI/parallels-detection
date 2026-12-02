@@ -1,78 +1,133 @@
-# Pipeline Configuration
-# Data flow: data/ -> segmentation/output/ -> embedding/output/ -> detection/output/ -> output/
+# Example configuration: a text-pair study with the production settings, on the
+# 3-text fixture shipped in tests/fixture (Derge D3177, D3319, D3454; public domain).
+#
+#   python run_pipeline.py --config pipeline_config.yaml
+#
+# Runs from a fresh clone (after setup, see README.md) in a few minutes, on CPU or GPU.
+# Everything is written under output/example/ (git-ignored). For your own texts, change
+# the four paths marked INPUT; for a corpus run (thousands of texts) use
+# scripts/run_corpus.sh instead (SEMANTIC_PIPELINE.md, "The two kinds of run").
+# pipeline_config_production.yaml carries the same values with the measurements
+# behind each of them.
 
-# Stage 1: Segmentation
+final_output_dir: null
+
 segmentation:
-  input_file: "derge-both.jsonl"  # Kangyur+Tengyur combined (run: Get-Content derge-kangyur.jsonl, derge-tengyur.jsonl | Set-Content derge-both.jsonl)
-  output_dir: "segmentation/output"
-  engine: "botok"                 # "regex" (fast) or "botok" (accurate)
-  min_words: 5
-  max_words: 15
+  input_file: "tests/fixture/input.jsonl"   # INPUT: one text per line, {"text": Unicode Tibetan,
+                                            # "file_id": ...}; build it from EWTS .txt files with
+                                            # scripts/build_input_jsonl.py
+  output_dir: "output/example/segmentation"
+  engine: "regex"                 # shad + grammar rules (production)
+  min_syllables: 7                # shorter pieces are merged into a neighbour
+  max_syllables: 25               # longer pieces are split at clause edges
   use_overlapping: false
-  overlap_max_atoms: 8
-  remove_spaces: true             # Remove all spaces from Tibetan text
-  workers: 24                      # Parallel workers
+  remove_spaces: true
+  workers: 4
 
-# Stage 2: Embedding
 embedding:
-  input_dir: "segmentation/output/exclusive/Full_Files"
-  output_dir: "embedding/output"
-  model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"
+  input_dir: "output/example/segmentation/exclusive/Full_Files"
+  output_dir: "output/example/embedding"
+  model: "Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2"   # private: needs access to the Intellexus HF org
   batch_size: 32
-  device: "auto"
+  device: "auto"                  # cuda if available, else cpu
   mode: "per_line"
   text_column: "Segmented_Text_EWTS"
 
-# Stage 3: Detection
 detection:
-  data_dir: "embedding/output/embeddings_by_line"
-  output_path: "detection/output/parallels.csv"
-  threshold: 0.85                   # Dharma-v2 scale (random-pair p99 ~0.64; do not lower globally)
+  data_dir: "output/example/embedding/embeddings_by_line"
+  output_path: "output/example/detection/parallels.csv"
+  threshold: 0.75                 # cosine; production value
   batch_size: 1000
+  skip_identical: true
+  max_matches_per_segment: 0
+  matches_per_file_pair: 10       # top-10 per (segment, target text)
+  min_norm_lev: 0.0               # no string gate: near-quotes go to the near-quote channel
+  min_match_syl: 10               # both sides >= 10 syllables
+  formulaic_max_files: 0
+  long_min_syl: 0
+  long_threshold: 0.0
+  verse_prose_threshold: 0.0
   strategy: "threshold"
   format: "csv"
-  device: "auto"                    # "auto", "cuda", or "cpu"
-  max_lines_per_file: 200000        # 0 = unlimited, single file
+  device: "auto"
+  max_lines_per_file: 0
 
-# Stage 3c: Surface channel — ALWAYS ON (set enabled: false to skip). Every semantic
-# run also runs the surface-level (sequence-matching) algorithm over the same texts,
-# and everything it finds is surface-level: those pairs leave the semantic pairs
-# (<pairs>_semantic.csv; the routed ones in <pairs>_surface_rows.csv) and the post
-# chain applies the same rule to the aligned rows (aligned_refined.csv vs
-# aligned_refined_surface.csv). The surface matches themselves are kept in
-# <pairs stem>_surface/surface_matches.csv.
-surface:
-  enabled: true
-  # corpus_dir: "/path/to/ewts_txt"  # EWTS .txt files ({File_ID}.txt); defaults to char_offsets.corpus_dir
-  # matches_csv: null                # an existing sequence-matching CSV instead of running it here
-                                     # (corpus runs: all-pairs over many texts grows quadratically)
+boost:
+  enabled: true                   # chain neighbours of found pairs down to 0.73
+  chain_threshold: 0.73
+  window_threshold: 0.0
+
+surface:                          # sequence matching over the same texts; covered pairs and rows
+  enabled: true                   # are surface-level and leave the semantic set
+  corpus_dir: "tests/fixture/corpus"   # INPUT: the same texts as EWTS .txt, {File_ID}.txt
   seq_config: "sequence-matching/config.yaml"
-  method: "offsets"                  # offsets: both sides' char spans lie inside surface matches of the
-                                     #   same text pair (the platform rule) | containment: 3-gram text rule
-  coverage: 0.5                      # offsets: a row is surface-level when >= this share of EACH side
-                                     #   lies inside surface matches (0 = any overlap, the corpus-run rule)
-  containment: 0.5                   # containment method threshold
+  method: "offsets"
+  coverage: 0.5
 
-# Stage 4: Enriching
+core_trim:
+  enabled: false                  # superseded by post.refine for reading; on in production pairs files
+
+post:
+  enabled: true                   # text-pair studies: rank -> zones -> alignment -> refine -> re-cut
+  symmetric_cap: {enabled: false}
+  blacklist: {enabled: false}
+  rank:
+    enabled: true
+    corpus_stats: "auto"          # INPUT: corpus syllable statistics (scripts/build_corpus_stats.py).
+                                  # "auto" builds them from this run's own texts; for real studies
+                                  # point at the corpus-wide pickle
+    stock: "sequence-matching/stock_phrase_prefixes.txt"
+  zones: {enabled: true}
+  align:
+    enabled: true
+    tau: 0.65
+    min_norm_lev: 0.55
+    min_zone_strength: 0.25
+    keep_top_zones: 5
+    min_zone_excl: 0.2
+    lemma_run: 5
+    max_vocab_overlap: 0.6
+    local_dedup_window: 30
+    merge_beads: true
+    merge_pen: 0.02
+    merge_pen2: 0.05
+    fill_floor: 0.75
+    gate_mode: route
+  refine:
+    enabled: true
+    core_cos: 0.65
+    fill_cos: 0.55
+    anchor_weight: 0.05
+    link_cos: 0.65
+    link_margin: 0.10
+    completion: true
+  recut:
+    enabled: true
+    window: 10
+    margin: 0.02
+    min_syl: 4
+
+families:
+  enabled: false
+
 enriching:
   input:
-    path: "detection/output/parallels.csv"
     format: "csv"
   output:
-    path: "enriching/output/parallels_enriched.csv"
+    path: "output/example/enriching/parallels_enriched.csv"
     format: "csv"
-    max_lines_per_file: 0           # 0 = unlimited, single file
-    encoding: "utf-16-le"           # CSV encoding (not utf-8)
+    max_lines_per_file: 0
+    encoding: "utf-16-le"
   enrichers:
     - name: "wylie_levenshtein"
       enabled: true
       params: {}
-    - name: "template"        # stock-frame detector: shared high-DF frame, swapped content
-      enabled: true           # must run BEFORE mapping_type (is_template feeds the textual rule)
+    - name: "template"
+      enabled: true
       params:
         min_df: 8
         min_coverage: 0.55
-    - name: "mapping_type"    # calibrated 2026-07-14 on 100 judged audit pairs
+    - name: "mapping_type"
       enabled: true
       params:
         overlap_textual: 0.55
@@ -80,7 +135,7 @@ enriching:
         cov_textual: 0.50
         cov_semantic: 0.35
         norm_lev_textual: 0.30
-    - name: "semantic_tier"   # reading priority: A = deep paraphrase, B = partial overlap, C = wording-driven
+    - name: "semantic_tier"
       enabled: true
       params:
         jaccard_a: 0.30
@@ -89,11 +144,6 @@ enriching:
         norm_lev_c: 0.30
         cov_c: 0.50
 
-# Final stage: appends sequence-matching-style char offsets (start_a/end_a/
-# start_b/end_b/len_a/len_b into the EWTS corpus files) to the enriched output,
-# via scripts/add_char_offsets.py. Runs only when corpus_dir is set
-# (use --skip char_offsets to force-omit).
 char_offsets:
-  # corpus_dir: "/path/to/ewts_txt"   # EWTS .txt files ({File_ID}.txt) the offsets refer to
-  # segments_csv: defaults to segmentation/output/<mode>/Full_Files/All_Segments.csv
-  # output_path: defaults to the enriched CSV path with a _with_offsets suffix
+  corpus_dir: "tests/fixture/corpus"   # INPUT: same EWTS files as surface.corpus_dir
+  drop_text: false

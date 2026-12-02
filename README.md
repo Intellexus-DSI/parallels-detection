@@ -27,41 +27,15 @@ Optional stages run when enabled in the config (`boost.enabled`, `core_trim.enab
 
 ## Setup
 
-Do these steps **once** before running the pipeline. The pipeline does **not** download or initialize the submodule automatically.
-
-### 1. Clone and install stage dependencies
-
 ```bash
-git clone <repo-url>
+git clone --recursive https://github.com/Intellexus-DSI/parallels-detection.git
 cd parallels-detection
-
-# Install each stage
-cd segmentation && pip install -e . && cd ..
-cd embedding && pip install -e . && cd ..
-cd detection && pip install -e . && cd ..
-cd enriching && pip install -e . && cd ..
+python3.10 -m venv .venv && source .venv/bin/activate   # or: uv venv --seed -p 3.10 .venv
+./install.sh                       # requirements, faiss, detect_and_convert submodule, unit tests
+python -m pytest tests/test_smoke.py   # whole pipeline on the 3-text fixture (~1.5 min, CPU)
 ```
 
-### 2. Set up the detect_and_convert submodule (required for segmentation)
-
-The segmentation stage needs the **detect_and_convert** repo for Tibetan Unicode → EWTS conversion. It is a **private** GitHub repo, so run these commands **in your terminal** (Git will prompt for credentials).
-
-**Option A – submodule already registered (e.g. you have `.gitmodules`):**
-
-```bash
-git submodule update --init --recursive
-cd detect_and_convert && pip install -e . && cd ..
-```
-
-**Option B – submodule not populated (e.g. clone without `--recursive`), or Option A failed:**  
-Clone the repo yourself so Git can prompt for your username and [Personal Access Token](https://github.com/settings/tokens) (not your password):
-
-```bash
-git clone https://github.com/Intellexus-DSI/detect_and_convert.git detect_and_convert
-cd detect_and_convert && pip install -e . && cd ..
-```
-
-The pipeline does **not** fetch or install the submodule for you. If it is missing, segmentation will fail and point you to the README.
+Details, private resources and the server environment: [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#setup).
 
 ## Running the Pipeline
 
