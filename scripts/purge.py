@@ -66,7 +66,7 @@ Examples:
     )
     parser.add_argument(
         "--stage",
-        choices=["segmentation", "embedding", "detection", "output"],
+        choices=["segmentation", "embedding", "detection", "enriching", "output"],
         action="append",
         help="Purge only specific stage(s)",
     )
@@ -85,6 +85,7 @@ Examples:
         "embedding": root / "embedding" / "output",
         "detection": root / "detection" / "output",
         "detection_data": root / "detection" / "data",  # Previous embeddings location
+        "enriching": root / "enriching" / "output",
         "output": root / "output",
     }
 

@@ -232,7 +232,9 @@ def span_offsets(seg, row, side):
         return first
     prefix, pos = sid.rsplit("_", 1)
     last = seg.get(f"{prefix}_{int(pos) + n - 1}")
-    return (first[0], last[1]) if last else first
+    # an unplaced last segment: the row's extent is unknown, so it is kept
+    # ("cannot tell") rather than judged on its first segment alone
+    return (first[0], last[1]) if last else None
 
 
 def filter_segments(args):

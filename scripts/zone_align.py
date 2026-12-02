@@ -370,10 +370,14 @@ class MergeEmbedder:
     """Unit-norm embeddings of two adjacent segments read as one text, encoded
     on demand with the pipeline's model and cached per (file, position)."""
 
-    def __init__(self, model_name, device="auto", batch_size=64):
+    def __init__(self, model_name, device="auto", batch_size=64, seg_paths=None):
         self.model_name, self.device, self.batch_size = model_name, device, batch_size
         self.model = None
         self.cache = {}
+        # --merge-store: File_ID -> segments csv; its line_*_bigrams.npy (embed_bigrams.py)
+        # holds every bigram of the text, so nothing is encoded here
+        self.seg_paths = seg_paths
+        self.n_loaded = 0
 
     def _encode(self, texts):
         if self.model is None:
@@ -389,6 +393,14 @@ class MergeEmbedder:
         need = sorted({p for p in positions if (fid, p) not in self.cache and p in pos and p + 1 in pos})
         if not need:
             return
+        if self.seg_paths and fid in self.seg_paths:
+            bpath = self.seg_paths[fid].replace("_segments.csv", "_bigrams.npy")
+            if os.path.exists(bpath):
+                B = np.load(bpath, mmap_mode="r")
+                for p in need:
+                    self.cache[(fid, p)] = np.array(B[pos[p]], dtype=np.float32)
+                self.n_loaded += len(need)
+                return
         texts = [rows[pos[p]]["Segmented_Text_EWTS"].rstrip() + " "
                  + rows[pos[p + 1]]["Segmented_Text_EWTS"].lstrip() for p in need]
         for p, v in zip(need, self._encode(texts)):
@@ -624,6 +636,10 @@ def main():
                     help="encoder for merged segments (the pipeline's embedding model)")
     ap.add_argument("--merge-device", default="auto")
     ap.add_argument("--merge-batch-size", type=int, default=64)
+    ap.add_argument("--merge-store", action="store_true",
+                    help="read merged-segment embeddings from the stores' line_*_bigrams.npy "
+                         "(scripts/embed_bigrams.py) instead of encoding them; texts without "
+                         "the file are still encoded")
     args = ap.parse_args()
 
     stores = load_stores(args.embeddings)
@@ -634,7 +650,8 @@ def main():
               file=sys.stderr)
     merger = None
     if args.merge_beads:
-        merger = MergeEmbedder(args.merge_model, args.merge_device, args.merge_batch_size)
+        merger = MergeEmbedder(args.merge_model, args.merge_device, args.merge_batch_size,
+                               seg_paths=stores.paths if args.merge_store else None)
         need = {}
         for zi, z in enumerate(zones):
             if zi not in keep_zones:
@@ -647,6 +664,9 @@ def main():
         for fid, positions in need.items():
             rows_f, _, pos_f = stores[fid]
             merger.prepare(fid, rows_f, pos_f, positions)
+        if merger.n_loaded:
+            print(f"zone_align: {merger.n_loaded:,} merged-segment embeddings read from "
+                  f"the bigram store", file=sys.stderr)
         print(f"zone_align: {len(merger.cache):,} merged-segment embeddings for "
               f"{len(need)} texts", file=sys.stderr)
     n_gated = n_subfloor = n_merged = n_fill = n_revert = 0
@@ -680,6 +700,12 @@ def main():
         if not ia or not ib:
             continue
         S = EA[ia] @ EB[ib].T
+
+        def texts(a, b, na, nb):
+            As = [ra[ia[a + t]] for t in range(na)]
+            Bs = [rb[ib[b + t]] for t in range(nb)]
+            return (As, Bs, " ".join(r["Segmented_Text_EWTS"].strip() for r in As),
+                    " ".join(r["Segmented_Text_EWTS"].strip() for r in Bs))
         singles = [(a, b, 1, 1, float(S[a, b]), "run", None)
                    for a, b in align(S, args.tau, args.gap, args.min_score)]
         YA = YB = None
@@ -708,27 +734,25 @@ def main():
                                                             args.merge_pen2)]
             else:
                 beads = extend_beads(singles, C, args.merge_pen, args.merge_pen2)
+                # an extension whose merged text trips a gate the single row
+                # passes falls back to that row (merging must never lose a row).
+                # Reverted BEFORE filling: a fill relies on its neighbours'
+                # final extent (review 2026-11-30)
+                reverted = []
+                for a, b, na, nb, cos, kind, base in beads:
+                    if kind == "ext" and gate_reason(*texts(a, b, na, nb)[2:], args):
+                        a0, b0, cos0 = base
+                        if not gate_reason(*texts(a0, b0, 1, 1)[2:], args):
+                            n_revert += 1
+                            a, b, na, nb, cos, kind, base = a0, b0, 1, 1, cos0, "run", base
+                    reverted.append((a, b, na, nb, cos, kind, base))
+                beads = reverted
             if args.fill_floor > 0 and beads:
                 beads += fill_holes(beads, C, args.fill_floor, args.merge_pen)
         if not beads:
             continue
-
-        def texts(a, b, na, nb):
-            As = [ra[ia[a + t]] for t in range(na)]
-            Bs = [rb[ib[b + t]] for t in range(nb)]
-            return (As, Bs, " ".join(r["Segmented_Text_EWTS"].strip() for r in As),
-                    " ".join(r["Segmented_Text_EWTS"].strip() for r in Bs))
-        # an extension whose merged text trips a gate the single row passes
-        # falls back to that row: merging must never lose a row
-        final = []
-        for a, b, na, nb, cos, kind, base in beads:
-            if kind == "ext" and gate_reason(*texts(a, b, na, nb)[2:], args):
-                a0, b0, cos0 = base
-                if not gate_reason(*texts(a0, b0, 1, 1)[2:], args):
-                    n_revert += 1
-                    a, b, na, nb, cos, kind = a0, b0, 1, 1, cos0, "run"
-            final.append((a, b, na, nb, cos, kind))
-        beads = sorted(final, key=lambda t: (t[0], t[1]))
+        beads = sorted(((a, b, na, nb, cos, kind) for a, b, na, nb, cos, kind, _ in beads),
+                       key=lambda t: (t[0], t[1]))
 
         def side_vec(E, Y, idx, k, n):
             return E[idx[k]] if n == 1 else Y[k]
@@ -769,6 +793,26 @@ def main():
     #    trips a gate is kept with its reason in `gate` (the post stage files it
     #    as a near-quote) instead of vanishing; exclusivity and the local
     #    one-to-one rule are still judged on the clean rows only
+    # a row from one zone and a merged row from an overlapping zone can cover the
+    # same segments under different keys ((1,1) vs (2,1)): when two rows share
+    # segments on BOTH sides keep the one covering more segments (a merged row
+    # contains the single one), then the stronger zone, then the higher cosine (review 2026-11-30: 66 such pairs in the D1184<->D1190 deliverable).
+    # Fill rows share one side with their neighbours by design and stay.
+    def segs(r, side):
+        pre, pos0 = r[f"segment_{side}_id"].rsplit("_", 1)
+        return [f"{pre}_{int(pos0) + t}" for t in range(int(r[f"span_{side}"]))]
+    order = sorted(best, key=lambda k: (-(int(best[k][4]["span_a"]) + int(best[k][4]["span_b"])),
+                                         -strength(zones[best[k][0]]), -best[k][2], k))
+    ownA, n_overlap = {}, 0
+    for k in order:
+        r = best[k][4]
+        sb = set(segs(r, "b"))
+        if any(sb & ownA.get(sa, set()) for sa in segs(r, "a")):
+            del best[k]
+            n_overlap += 1
+            continue
+        for sa in segs(r, "a"):
+            ownA.setdefault(sa, set()).update(sb)
     route = args.gate_mode == "route"
     cand = []
     for zi, pos, sim, prank, r in best.values():
@@ -829,7 +873,7 @@ def main():
           f"(tau {args.tau}; {n_gated} near-verbatim rows, {n_lemma} quoted-lemma rows, {n_vocab} "
           f"same-vocabulary rows {verb}{f' ({n_routed} in the output)' if route else ''}; "
           f"{n_subfloor} sub-floor rows dropped in non-exclusive zones; "
-          f"{n_local} nearby segment re-uses; {n_merged} merged rows "
+          f"{n_local} nearby segment re-uses; {n_overlap} cross-zone overlaps; {n_merged} merged rows "
           f"incl. {n_fill} hole fills, {n_revert} extensions reverted at the gates)"
           + (f"; {n_skip} zones skipped (no embeddings)" if n_skip else "")
           + f" -> {args.output}", file=sys.stderr)

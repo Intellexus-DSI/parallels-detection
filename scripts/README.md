@@ -10,10 +10,15 @@ lives in `scripts/data/`, which is deliberately **not** tracked in the repo.
 
 `run_pipeline.py --stage post` runs the precision chain on the boosted/trimmed
 pairs, each step switchable under the config's `post:` block:
-symmetric cap → surface dedup → stock blacklist → rank (`fast_pair_rank.py`)
-→ anchored zones (with zone strength) → in-order alignment inside zones (`zone_align.py`)
-→ line-level row refinement (`row_refine.py`). The hub filter runs only inside
-`anchored_zones.py`; as a standalone step it cut D829↔D106 gold 29 → 19/46.
+symmetric cap → stock blacklist → rank (`fast_pair_rank.py`) → anchored zones
+(with zone strength) → in-order alignment inside zones (`zone_align.py`, merged
+beads, gates in route mode, cross-zone overlap dedup) → line-level row refinement
+(`row_refine.py`) → row re-cut (`row_recut.py`) → surface rule on the rows
+(`seq_exclude.py filter-segments`, `<rows>_surface.csv`) → near-quote split
+(`<rows>_near_quote.csv`). The surface stage itself (after boost) routes detection
+pairs the same way. The hub filter runs only inside `anchored_zones.py`; as a
+standalone step it cut D829↔D106 gold 29 → 19/46. Corpus runs: `shard_boost.py`,
+`enrich_sharded.py` and `corpus_zone_driver.py` (SEMANTIC_PIPELINE.md).
 
 ## Ranking and scoring
 
@@ -43,7 +48,13 @@ symmetric cap → surface dedup → stock blacklist → rank (`fast_pair_rank.py
 | `zone_align.py` | In-order alignment inside zones (local runs, admitted down to tau 0.65; one nearby partner per segment), then merged rows where the two texts' segment boundaries are out of phase: a row extends into an adjacent unaligned segment, or an unaligned segment between two aligned rows joins both their partners, when two segments read as one text score higher (`span_a`/`span_b`, `align_kind`); precision gates label rows (`gate` = verbatim / lemma / vocab) for the near-quote channel instead of dropping them → `aligned.csv`, the reading unit |
 | `row_refine.py` | Line-level cores (non-contiguous), cross-row links and sentence completion for aligned rows → `aligned_refined.csv` |
 | `row_recut.py` | Moves the cut between consecutive aligned rows to the clause where both texts break (out-of-phase segment boundaries), so both sides mark the same text; adds `recut_a/b`, `recut_shift_*`, `recut_start/end_*` (post `recut:` block) |
-| `corpus_zone_driver.py` | Corpus-scale rank → zones → alignment → row refinement, sharded by text pair; text-free merged outputs with char offsets |
+| `corpus_zone_driver.py` | Corpus-scale rank → zones (`cpu`, `--skip-align`) → alignment (`align`, GPU pool) → row refinement → row re-cut (`refine`), sharded by text pair; text-free merged outputs with char offsets (re-cut spans when `refine --offsets --corpus`; merged rows span all their segments) |
+| `shard_boost.py` | Boost (chaining) in text-pair shards for corpus-scale detection output; `--output-dir` writes one boosted file per shard; the split is reused only for unchanged inputs |
+| `enrich_sharded.py` / `shard_core_trim.py` | Enriching / core trim in shards (streamed template fit; resumable) |
+| `run_corpus.sh` | Corpus run launcher (production settings, resumable stages, everything under ROOT; `FILES=` for a subset smoke test). See its header for the environment it needs |
+| `build_input_jsonl.py` | EWTS corpus dir → segmentation input.jsonl (Unicode, natural file order, parallel pyewts) |
+| `embed_shards.py` | Resumable per-line embedding store, one worker per GPU (split / work / meta); same files as the embedding stage |
+| `merge_matches.py` | Joins the platform's match fragments (semantic rows + surface matches of one text pair that continue each other in order in both texts, gap ≤ `--max-gap` 120 chars; hidden stock/mantra matches bridge) into whole parallels → `merged.csv` (one row per parallel, spans and lengths) + `--members` (piece → `merged_id`); corpus-scale by text-pair shards |
 | `shard_core_trim.py` | Runs core_trim2 over a corpus pairs CSV in parallel row shards (bounded memory), merged in input order |
 
 ## Deliverables

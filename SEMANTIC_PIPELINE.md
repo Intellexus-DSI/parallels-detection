@@ -101,12 +101,24 @@ Outputs go to each stage's `output/` directory, all git-ignored.
 
 ## The two kinds of run
 
-**Corpus run** (many texts, all against all). Detection, boost, surface and
-enriching scale; the `post` chain does not, because ranking and zone finding
-hold the whole pairs file in memory. Leave `post.enabled: false`, or shard by
-text pair with `scripts/corpus_zone_driver.py`. For the surface stage, set
+**Corpus run** (many texts, all against all). Run `run_pipeline.py` only for
+segmentation, embedding and detection (keep `detection.max_lines_per_file`
+above 0 and `final_output_dir: null`). The later in-process stages load the
+whole pairs file into memory and do not scale: use `scripts/shard_boost.py`
+for boost, `scripts/enrich_sharded.py` for enriching and
+`scripts/corpus_zone_driver.py` for the post chain (sharded by text pair).
+`scripts/run_corpus.sh ROOT` runs all of it with the production settings
+(input → segmentation → multi-GPU embedding → detection → sharded boost →
+offsets → surface rule at coverage 0.5 → zones → alignment → refinement and
+re-cut → enrichment → text-free outputs → merged parallels); every stage
+resumes. Try it on a subset first (`FILES=list.txt`). For the surface stage, set
 `surface.matches_csv` to an existing corpus-wide sequence-matching output
-instead of matching all pairs inside the run.
+instead of matching all pairs inside the run. To match the pair-study rules,
+give the driver `--coverage 0.5` (partition and merge; the default 0 drops a
+pair on any overlap with a surface match, which removed most of the D3319 /
+D3454 opening on the platform) and `--offsets`/`--corpus` to `refine`, which
+then runs `row_recut.py` and reports the re-cut char spans as each row's
+`start_*`/`end_*`.
 
 **Text-pair study** (two texts, or a handful). Turn `post` on. This is where
 precision comes from: on scholar-reviewed pairs the aligned rows are far more

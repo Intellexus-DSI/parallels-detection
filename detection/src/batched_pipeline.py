@@ -1,5 +1,6 @@
 """Batched pipeline for memory-efficient parallel detection across files."""
 
+import unicodedata
 import gc
 import logging
 import re
@@ -67,6 +68,7 @@ class BatchedPipeline:
         logger.info(f"FAISS device: {self.config.processing.device}")
 
         self._seg_kept = {}
+        self._n_queries = self._n_saturated = 0
 
         if self.config.matching.formulaic_max_files > 0:
             self._formulaic = self._build_formulaic_set(
@@ -142,6 +144,12 @@ class BatchedPipeline:
                     logger.info(f"Found {total_matches} matches so far...")
 
         logger.info(f"Pipeline complete. Found {total_matches} parallel matches")
+        if self._n_queries:
+            # a query whose last retrieved candidate still clears the floor may have
+            # had more partners than the search depth holds (heavily quoted passages)
+            logger.info(f"Search depth saturated for {self._n_saturated:,} of {self._n_queries:,} query "
+                        f"segments ({100 * self._n_saturated / self._n_queries:.2f}%): "
+                        f"their candidate lists were full at the similarity floor")
         logger.info(f"Results written to {self.config.output_path}")
 
         return total_matches
@@ -187,6 +195,7 @@ class BatchedPipeline:
 
         # Search
         similarities, indices = index.search(query_embeddings, search_k)
+        self._count_saturated(similarities, search_k, index.ntotal)
 
         # Precompute per-column numpy arrays once: per-candidate pandas .iloc
         # row construction dominated the loop at corpus scale.
@@ -431,10 +440,21 @@ class BatchedPipeline:
             floor = min(floor, m.verse_prose_threshold)
         return floor
 
+    def _count_saturated(self, similarities, search_k, ntotal) -> None:
+        """Count queries whose k-th (last) candidate is still >= the retrieval
+        floor: their true neighbour list is longer than the search depth."""
+        n = len(similarities)
+        self._n_queries = getattr(self, "_n_queries", 0) + n
+        if search_k < ntotal and n:
+            sat = int((similarities[:, -1] >= self._retrieval_floor()).sum())
+            self._n_saturated = getattr(self, "_n_saturated", 0) + sat
+
     @staticmethod
     def _normalize_text(text) -> str:
-        """Strip punctuation/whitespace, keeping only alphanumeric characters."""
-        return "".join(ch for ch in str(text) if ch.isalnum())
+        """Strip punctuation/whitespace, keeping letters, marks and digits.
+        Tibetan vowel signs and subjoined consonants are marks (Mn), not
+        alnum: an isalnum() filter made སྐུ and སུ identical (review 2026-11-30)."""
+        return "".join(ch for ch in str(text) if unicodedata.category(ch)[0] in "LMN")
 
     @classmethod
     def _texts_identical(cls, text_a, text_b) -> bool:
@@ -596,6 +616,7 @@ class BatchedPipeline:
 
             # Search the shared batch index (no per-file temp index rebuilds)
             similarities, indices = index.search(query_embeddings, search_k)
+            self._count_saturated(similarities, search_k, index.ntotal)
 
             # Process results
             for query_local_idx in range(len(query_embeddings)):
@@ -607,6 +628,16 @@ class BatchedPipeline:
                 # (verse exempt, 2026-08-11)
                 if a_stock[qgi]:
                     continue
+
+                # the explicit per-segment budget is corpus-wide and shared with
+                # the cross-batch path (review 2026-11-30: before, this path
+                # neither read nor updated it, so results depended on batch_size)
+                seg_key = (query_file_id, query_local_idx)
+                budget = per_seg_cap
+                if max_per_seg > 0 and not per_pair:
+                    budget = per_seg_cap - self._seg_kept.get(seg_key, 0)
+                    if budget <= 0:
+                        continue
 
                 q_syl = a_syl[qgi]
                 q_verse = a_verse[qgi]
@@ -699,5 +730,8 @@ class BatchedPipeline:
                     kept += 1
                     if per_pair:
                         kept_by_file[a_fileid[tgi]] = kept_by_file.get(a_fileid[tgi], 0) + 1
-                    elif per_seg_cap and kept >= per_seg_cap:
-                        break  # Results are sorted, so the best M matches were kept
+                    elif per_seg_cap:
+                        if max_per_seg > 0:
+                            self._seg_kept[seg_key] = self._seg_kept.get(seg_key, 0) + 1
+                        if kept >= budget:
+                            break  # Results are sorted, so the best M matches were kept

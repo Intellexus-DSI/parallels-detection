@@ -12,14 +12,23 @@ shards) and each shard runs the single-pair scripts unchanged.
              ranks are noise and they rarely form zones)
   cpu        per shard, --workers at a time, one thread each:
              fast_pair_rank.py -> anchored_zones.py -> zone_align.py
-  refine     per shard, --gpu-jobs at a time on the GPU: row_refine.py
+  align      (after `cpu --skip-align`) zone_align.py per shard, --gpu-jobs at a
+             time: its merged beads load the encoder, one model per process
+  refine     per shard, --gpu-jobs at a time on the GPU: row_refine.py, then
+             row_recut.py (boundary re-cut between consecutive rows; --no-recut
+             to skip; with --offsets and --corpus the re-cut char spans are kept
+             and merge reports them as the row's start/end)
   merge      corpus outputs WITHOUT text (ids, scores, segment char offsets
              when --offsets is given):
                ranked_scores.csv  every ranked pair with its rank features
                zones.csv          zones; --offsets adds char spans per side
-               rows.csv           aligned rows; units_a/units_b keep each
-                                  line's state, cosine and link, plus its
-                                  char span inside its segment, no text
+               rows.csv           semantic aligned rows; units_a/units_b keep
+                                  each line's state, cosine and link, plus its
+                                  char span inside its segment, no text;
+                                  start_*/end_* = re-cut span when row_recut
+                                  ran with offsets, else the row's segments
+               rows_near_quote.csv  rows zone_align labelled in `gate`
+               rows_surface.csv   rows the surface rule covers (--exclude-index)
 
 Steps resume: a shard step whose output exists is skipped. Usage:
   corpus_zone_driver.py partition PAIRS.csv [MORE.csv ...] --workdir W [--shards 128] [--jobs 8]
@@ -34,6 +43,7 @@ import csv
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -47,7 +57,7 @@ KEEP = ["segment_a_id", "segment_b_id", "similarity", "admitted_by", "file_id_a"
         "file_id_b", "parallel_a", "parallel_b", "chain_id"]
 TEXT = {"text_tibetan_a", "text_tibetan_b", "parallel_a", "parallel_b", "core_a", "core_b",
         "core_tibetan_a", "core_tibetan_b", "trimmed_a", "trimmed_b", "region_a_ewts",
-        "region_b_ewts", "completion_a", "completion_b"}
+        "region_b_ewts", "completion_a", "completion_b", "recut_a", "recut_b"}
 
 
 def shard_of(fa, fb, n):
@@ -206,6 +216,41 @@ def single_thread_env():
     return env
 
 
+def align_step(d, args):
+    return (d / "aligned.csv", [args.python, HERE / "zone_align.py", d / "zones" / "zones.csv",
+                                "--embeddings", args.embeddings, "-o", d / "aligned.csv.part"]
+            + args.align_args)
+
+
+def align(args):
+    """zone_align per shard, --gpu-jobs at a time: its merged beads encode
+    segment bigrams with the encoder, one model per process, so it runs in the
+    small GPU pool instead of the wide CPU pool (`cpu --skip-align` first)."""
+    env = dict(os.environ)
+    env.setdefault("OMP_NUM_THREADS", "2")
+
+    def one(d):
+        out, cmd = align_step(d, args)
+        if out.exists():
+            return d.name, "ok"
+        if run(cmd, d / "steps.log", env) != 0:
+            return d.name, "failed"
+        Path(str(out) + ".part").replace(out)
+        return d.name, "ok"
+
+    todo = [d for d in shards(args.workdir, need="zones/zones.csv")]
+    t0, failed = time.time(), []
+    # with --merge-store in --align-args zone_align encodes nothing: --cpu-jobs at a time
+    with ThreadPoolExecutor(max_workers=args.cpu_jobs or args.gpu_jobs) as ex:
+        for k, (name, status) in enumerate(ex.map(one, todo), 1):
+            if status != "ok":
+                failed.append(name)
+            if k % 8 == 0 or k == len(todo):
+                log(f"align {k}/{len(todo)} shards ({time.time() - t0:.0f}s)")
+    if failed:
+        sys.exit(f"align: shards failed: {failed[:5]}")
+
+
 def cpu(args):
     env = single_thread_env()
     py = args.python
@@ -216,23 +261,33 @@ def cpu(args):
             prepare(d, args.min_pair_rows)
         if not (d / "ranked.csv").exists() and not has_rows(d / "pairs.csv"):
             return d.name, "empty"
+        # each step writes to <out>.part, renamed when the step succeeds: a killed
+        # step never leaves a truncated output that the resume takes as done
         steps = [
-            (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv",
+            (d / "ranked.csv", [py, HERE / "fast_pair_rank.py", d / "pairs.csv", "-o", d / "ranked.csv.part",
                                 "--embeddings", args.embeddings, "--corpus-stats", args.corpus_stats,
-                                "--band-split", "0.8", "--workers", "1"]
+                                "--band-split", "0.8", "--workers", "1",
+                                # rank only pairs that can form a zone with the settings below
+                                "--zone-filter", "8,3,0.75"]
              + (["--stock", args.stock] if args.stock else [])),
-            (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones",
+            (d / "zones" / "zones.csv", [py, HERE / "anchored_zones.py", d / "ranked.csv", "-o", d / "zones.part",
                                          "--gap", "8", "--zone-min", "3", "--anchor", "0.75",
                                          "--slack", "40", "--tier-a", "0.25", "--tier-b", "0.2"]),
-            (d / "aligned.csv", [py, HERE / "zone_align.py", d / "zones" / "zones.csv",
-                                 "--embeddings", args.embeddings, "-o", d / "aligned.csv"]
-             + args.align_args),
         ]
+        if not args.skip_align:
+            steps.append(align_step(d, args))
         for out, cmd in steps:
             if out.exists():
                 continue
+            if out.name == "zones.csv":
+                shutil.rmtree(d / "zones.part", ignore_errors=True)
             if run(cmd, lf, env):
                 return d.name, f"failed: {Path(cmd[1]).name} (see {lf})"
+            if out.name == "zones.csv":
+                shutil.rmtree(d / "zones", ignore_errors=True)
+                (d / "zones.part").rename(d / "zones")
+            else:
+                Path(str(out) + ".part").replace(out)
         # text-bearing intermediates no later step reads
         (d / "pairs.csv").unlink(missing_ok=True)
         (d / "zones" / "zone_pairs.csv").unlink(missing_ok=True)
@@ -253,18 +308,64 @@ def cpu(args):
 def refine(args):
     env = dict(os.environ)
     env.setdefault("OMP_NUM_THREADS", "2")
+    import queue
+    # re-cut slots: --recut-gpus "2:6,3:5" = 6 re-cuts on GPU 2 and 5 on GPU 3 at once;
+    # without it, --gpu-jobs on the GPU the environment points at
+    gpu_slots = queue.Queue()
+    if args.recut_gpus:
+        for spec in args.recut_gpus.split(","):
+            g, n = spec.split(":")
+            for _ in range(int(n)):
+                gpu_slots.put(g.strip())
+    else:
+        for _ in range(args.gpu_jobs):
+            gpu_slots.put(None)
+    n_gpu_slots = gpu_slots.qsize()
+    import threading
+    refine_slots = threading.Semaphore(max(1, args.cpu_jobs or args.gpu_jobs))
+    gpu_list = [spec.split(":")[0].strip() for spec in args.recut_gpus.split(",")] if args.recut_gpus else []
 
     def one(d):
         out = d / "refined.csv"
         if out.exists():
             return d.name, "ok"
-        cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
-               args.embeddings, "-o", out, "--idf-pkl", args.corpus_stats] + args.refine_args
-        return d.name, "ok" if run(cmd, d / "steps.log", env) == 0 else "failed"
+        raw = d / "refined_raw.csv" if args.recut else out
+        if not raw.exists():
+            cmd = [args.python, HERE / "row_refine.py", d / "aligned.csv", "--embeddings",
+                   args.embeddings, "-o", str(raw) + ".part", "--idf-pkl", args.corpus_stats] + args.refine_args
+            renv = dict(env)
+            if gpu_list:                    # row_refine also encodes: spread it over the GPUs
+                renv["CUDA_VISIBLE_DEVICES"] = gpu_list[int(d.name) % len(gpu_list)]
+            with refine_slots:              # each loads the encoder: --cpu-jobs at a time
+                rc = run(cmd, d / "steps.log", renv)
+            if rc != 0:
+                return d.name, "failed"
+            Path(str(raw) + ".part").replace(raw)
+        if args.recut:
+            if not has_rows(raw):           # nothing to re-cut
+                raw.replace(out)
+                return d.name, "ok"
+            cmd = [args.python, HERE / "row_recut.py", raw, "-o", str(out) + ".part", "--model", args.model]
+            if args.offsets and args.corpus:
+                cmd += ["--offsets", args.offsets, "--corpus", args.corpus]
+            g = gpu_slots.get()             # the re-cut encodes on a GPU: one slot each
+            try:
+                genv = dict(env)
+                if g is not None:
+                    genv["CUDA_VISIBLE_DEVICES"] = g
+                rc = run(cmd + args.recut_args, d / "steps.log", genv)
+            finally:
+                gpu_slots.put(g)
+            if rc != 0:
+                return d.name, "failed"
+            Path(str(out) + ".part").replace(out)
+            raw.unlink()
+        return d.name, "ok"
 
     todo = shards(args.workdir, need="aligned.csv")
     t0, failed = time.time(), []
-    with ThreadPoolExecutor(max_workers=args.gpu_jobs) as ex:
+    # row_refine is CPU only: --cpu-jobs shards at a time, the GPU re-cut capped at --gpu-jobs
+    with ThreadPoolExecutor(max_workers=max(args.cpu_jobs, n_gpu_slots)) as ex:
         for k, (name, status) in enumerate(ex.map(one, todo), 1):
             if status != "ok":
                 failed.append(name)
@@ -274,30 +375,41 @@ def refine(args):
         sys.exit(f"refine: shards failed: {failed[:5]}")
 
 
+def _fit_keys(src):
+    """Distinct (file_id, segment text) keys on both sides of one pairs file."""
+    keys = set()
+    with open(src, newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        h = next(reader)
+        cols = [(h.index("file_id_a"), h.index("parallel_a")),
+                (h.index("file_id_b"), h.index("parallel_b"))]
+        for row in reader:
+            for fi, ti in cols:
+                keys.add((row[fi], row[ti]))
+    return keys
+
+
 def fit(args):
     """Template enricher's corpus statistic (4-gram document frequency over the
     distinct segment texts of ALL input pairs), streamed - the aligned rows are
     enriched later with this, so their template flags match a full-input run."""
     import pickle
     from collections import defaultdict
+    from multiprocessing import Pool
     sys.path.insert(0, str(HERE.parent / "enriching"))
     from src.enrichers.mapping_type import _ngrams, _tokenize_wylie
-    gram_files, fid_codes, seen = defaultdict(set), {}, set()
-    for src in args.pairs:
-        with open(src, newline="", encoding="utf-8") as f:
-            reader = csv.reader(f)
-            h = next(reader)
-            cols = [(h.index("file_id_a"), h.index("parallel_a")),
-                    (h.index("file_id_b"), h.index("parallel_b"))]
-            for row in reader:
-                for fi, ti in cols:
-                    key = (row[fi], row[ti])
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    code = fid_codes.setdefault(row[fi], len(fid_codes))
-                    for g in set(_ngrams(_tokenize_wylie(row[ti].strip()))):
-                        gram_files[g].add(code)
+    # the statistic depends only on the SET of distinct (file, segment text) keys:
+    # collect it per input file in parallel (one csv pass runs at ~18 MB/s, ~4 h for
+    # the ~250 GB of a corpus run), then count 4-grams once over the union
+    seen = set()
+    with Pool(max(1, min(args.jobs, len(args.pairs)))) as pool:
+        for keys in pool.imap_unordered(_fit_keys, args.pairs):
+            seen |= keys
+    gram_files, fid_codes = defaultdict(set), {}
+    for fid, text in seen:
+        code = fid_codes.setdefault(fid, len(fid_codes))
+        for g in set(_ngrams(_tokenize_wylie(text.strip()))):
+            gram_files[g].add(code)
     counts = {g: len(v) for g, v in gram_files.items() if len(v) > 1}
     tmp = Path(args.output + ".part")
     with open(tmp, "wb") as f:
@@ -383,35 +495,48 @@ def merge(args):
         excl = SeqIndex.load(args.exclude_index)
     dropped = Counter()
 
-    def concat(name, src, extra=None):
-        # shards without zones/rows write shorter headers: use the widest one
-        files = [d / src for d in sh if (d / src).exists()]
-        heads = []
+    def concat(name, src, extra=None, route=None):
+        """Concatenate the shards' src files into outdir/name. Columns: the union
+        of all shard headers (shards written by different code versions or
+        options differ), text columns left out. A shard file is skipped only when
+        it holds no data rows. extra = (new columns, fn(row) -> dict or None =
+        excluded); route = (other output names, fn(row) -> output name)."""
+        cands = src if isinstance(src, tuple) else (src,)
+        files = [next(d / c for c in cands if (d / c).exists()) for d in sh
+                 if any((d / c).exists() for c in cands)]
+        base = []
         for p in files:
             with open(p, newline="", encoding="utf-8") as f:
-                heads.append(next(csv.reader(f), []))
-        base = max(heads, key=len) if heads else []
-        cols = [c for c in base if c not in TEXT] + (extra[0] if extra else [])
-        n = 0
-        with open(outdir / name, "w", newline="", encoding="utf-8") as fo:
-            w = csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore")
+                for c in next(csv.reader(f), []):
+                    if c not in base:
+                        base.append(c)
+        cols = [c for c in base if c not in TEXT] + [c for c in (extra[0] if extra else []) if c not in base]
+        names = [name] + (list(route[0]) if route else [])
+        n = Counter()
+        fos = {k: open(outdir / (k + ".part"), "w", newline="", encoding="utf-8") for k in names}
+        ws = {k: csv.DictWriter(fo, fieldnames=cols, extrasaction="ignore") for k, fo in fos.items()}
+        for w in ws.values():
             w.writeheader()
-            for p in files:
-                with open(p, newline="", encoding="utf-8") as f:
-                    reader = csv.DictReader(f)
-                    if extra and not set(base) <= set(reader.fieldnames or []):
-                        continue                      # header-only file of an empty shard
-                    for r in reader:
-                        rec = {c: r[c] for c in cols if c in r}
-                        if extra:
-                            more = extra[1](r)
-                            if more is None:            # excluded
-                                dropped[name] += 1
-                                continue
-                            rec.update(more)
-                        w.writerow(rec)
-                        n += 1
-        log(f"merge {name}: {n:,} rows" + (f" ({dropped[name]:,} excluded)" if dropped[name] else ""))
+        for p in files:
+            if not has_rows(p):
+                continue                              # header-only file of an empty shard
+            with open(p, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    rec = {c: r.get(c, "") for c in cols if c in r}
+                    if extra:
+                        more = extra[1](r)
+                        if more is None:                # excluded
+                            dropped[name] += 1
+                            continue
+                        rec.update(more)
+                    dest = route[1](r, rec) if route else name
+                    ws[dest].writerow(rec)
+                    n[dest] += 1
+        for k, fo in fos.items():
+            fo.close()
+            os.replace(outdir / (k + ".part"), outdir / k)
+        log(f"merge {name}: {n[name]:,} rows" + (f" ({dropped[name]:,} excluded)" if dropped[name] else "")
+            + "".join(f"; {k}: {n[k]:,}" for k in names[1:]))
 
     concat("ranked_scores.csv", "ranked.csv")
 
@@ -438,25 +563,47 @@ def merge(args):
         for s in "ab":
             c = json.loads(r[f"completion_{s}"]) if r.get(f"completion_{s}") else {}
             rec[f"completion_chars_{s}"] = f'{len(c.get("pre", ""))}/{len(c.get("suf", ""))}' if c else ""
-            if off is not None:
+            if r.get(f"recut_start_{s}", "") != "" and r.get(f"recut_end_{s}", "") != "":
+                # row_recut moved the boundary: the re-cut text is what the row marks
+                rec[f"start_{s}"], rec[f"end_{s}"] = int(r[f"recut_start_{s}"]), int(r[f"recut_end_{s}"])
+            elif off is not None:
+                # a merged row (zone_align extend/fill) covers span_* consecutive segments
                 fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
-                o = off.get((fid, pos))
-                rec[f"start_{s}"], rec[f"end_{s}"] = (o if o else ("", ""))
+                try:
+                    n = max(1, int(r.get(f"span_{s}") or 1))
+                except ValueError:
+                    n = 1
+                o, e = off.get((fid, pos)), off.get((fid, pos + n - 1))
+                rec[f"start_{s}"], rec[f"end_{s}"] = (o[0], e[1]) if o and e else ("", "")
         # zone_align re-scores every segment pair inside a zone, so a row can
-        # land on a pair the partition excluded: drop those here too
-        if excl is not None and rec.get("start_a", "") != "" and rec.get("start_b", "") != "" \
-                and excl.covered(r["file_id_a"], r["file_id_b"], rec["start_a"], rec["end_a"],
-                                 rec["start_b"], rec["end_b"], args.coverage):
-            return None
+        # land on a pair the partition excluded: those go to rows_surface.csv.
+        # Judged on the SEGMENT spans, as the pair pipeline's surface filter does
+        # (the re-cut moves only a few syllables between neighbouring rows)
+        rec["_surface"] = False
+        if excl is not None:
+            seg = {}
+            for s in "ab":
+                fid, pos = r[f"file_id_{s}"], int(r[f"segment_{s}_id"].rsplit("_", 1)[1])
+                try:
+                    n = max(1, int(r.get(f"span_{s}") or 1))
+                except ValueError:
+                    n = 1
+                o, e = (off.get((fid, pos)), off.get((fid, pos + n - 1))) if off is not None else (None, None)
+                seg[s] = (o[0], e[1]) if o and e else None
+            if seg["a"] and seg["b"] and excl.covered(r["file_id_a"], r["file_id_b"], *seg["a"], *seg["b"],
+                                                      args.coverage):
+                rec["_surface"] = True
         return rec
+
+    def row_route(r, rec):
+        if rec.pop("_surface"):
+            return "rows_surface.csv"
+        return "rows_near_quote.csv" if r.get("gate") else "rows.csv"
     cols = ["completion_chars_a", "completion_chars_b"] + (
         ["start_a", "end_a", "start_b", "end_b"] if off is not None else [])
-    rows_src = "refined_enriched.csv" if any((d / "refined_enriched.csv").exists() for d in sh) \
-        else "refined.csv"
-    concat("rows.csv", rows_src, (cols, row_extra))
-    if excl is not None:
-        with open(outdir / "rows_excluded.json", "w") as f:
-            json.dump({"rows_excluded_by_sequence_matching": dropped["rows.csv"]}, f)
+    # per shard: the enriched rows when that shard was enriched, else the refined ones
+    concat("rows.csv", ("refined_enriched.csv", "refined.csv"), (cols, row_extra),
+           (("rows_near_quote.csv", "rows_surface.csv"), row_route))
 
 
 def main():
@@ -478,25 +625,44 @@ def main():
     p = sub.add_parser("fit")
     p.add_argument("pairs", nargs="+")
     p.add_argument("-o", "--output", required=True)
+    p.add_argument("--jobs", type=int, default=16, help="input files read in parallel")
     p = sub.add_parser("enrich")
     p.add_argument("--workdir", required=True)
     p.add_argument("--config", required=True, help="pipeline config with an enriching block")
     p.add_argument("--template-index", required=True)
     p.add_argument("--jobs", type=int, default=8)
     p.add_argument("--python", default=sys.executable)
-    for name in ("cpu", "refine"):
+    for name in ("cpu", "align", "refine"):
         p = sub.add_parser(name)
         p.add_argument("--workdir", required=True)
         p.add_argument("--embeddings", required=True)
         p.add_argument("--corpus-stats", required=True)
         p.add_argument("--stock", default=None)
         p.add_argument("--python", default=sys.executable)
-        p.add_argument("--workers", type=int, default=22)
+        p.add_argument("--workers", type=int, default=22,
+                       help="cpu: shards at a time. zone_align's merged beads load the encoder "
+                            "(--merge-device auto = GPU when present): one model per worker")
         p.add_argument("--gpu-jobs", type=int, default=3)
+        p.add_argument("--recut-gpus", default="",
+                       help='refine: re-cut slots per GPU, e.g. "2:6,3:5" (overrides --gpu-jobs)')
+        p.add_argument("--cpu-jobs", type=int, default=0,
+                       help="align/refine: shards at a time for the CPU work (0 = --gpu-jobs); "
+                            "refine still runs at most --gpu-jobs re-cuts on the GPU at once")
         p.add_argument("--align-args", default="",
                        help="extra zone_align.py options, one quoted string")
         p.add_argument("--refine-args", default="",
                        help="extra row_refine.py options, one quoted string")
+        p.add_argument("--skip-align", action="store_true",
+                       help="cpu: stop after the zones; run `align` (GPU pool) next")
+        p.add_argument("--no-recut", dest="recut", action="store_false",
+                       help="refine: skip row_recut.py after row_refine.py")
+        p.add_argument("--recut-args", default="",
+                       help="extra row_recut.py options (--window, --margin, --device), one quoted string")
+        p.add_argument("--model", default="Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2",
+                       help="refine: encoder for row_recut.py")
+        p.add_argument("--offsets", default=None,
+                       help="refine: segment_char_offsets.csv, with --corpus gives re-cut char spans")
+        p.add_argument("--corpus", default=None, help="refine: EWTS corpus dir for --offsets")
         p.add_argument("--min-pair-rows", type=int, default=20,
                        help="text pairs with fewer matches are not ranked or zoned")
     p = sub.add_parser("merge")
@@ -508,10 +674,11 @@ def main():
     p.add_argument("--coverage", type=float, default=0.0,
                    help="with --exclude-index: min share of each side inside surface matches (0 = any overlap)")
     args = ap.parse_args()
-    if args.cmd in ("cpu", "refine"):
+    if args.cmd in ("cpu", "align", "refine"):
         args.align_args = args.align_args.split()
         args.refine_args = args.refine_args.split()
-    {"partition": partition, "fit": fit, "cpu": cpu, "refine": refine, "enrich": enrich,
+        args.recut_args = args.recut_args.split()
+    {"partition": partition, "fit": fit, "cpu": cpu, "align": align, "refine": refine, "enrich": enrich,
      "merge": merge}[args.cmd](args)
     return 0
 

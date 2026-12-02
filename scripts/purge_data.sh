@@ -13,6 +13,7 @@ DIRS=(
     "$PROJECT_ROOT/embedding/output"
     "$PROJECT_ROOT/detection/output"
     "$PROJECT_ROOT/detection/data"
+    "$PROJECT_ROOT/enriching/output"
     "$PROJECT_ROOT/output"
 )
 

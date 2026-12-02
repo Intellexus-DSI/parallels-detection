@@ -23,6 +23,9 @@
 # Everything below runs without any LLM stage; enrichers add ranking/metric
 # columns only, nothing is filtered after detection.
 
+final_output_dir: null            # no copy into <repo>/output (root disk): the combined detection
+                                  # file of a corpus run is hundreds of GB
+
 segmentation:
   input_file: "/media/eimtest/data/goody/production_run/derge-both-unicode-fixed.jsonl"
                                   # REBUILT 2026-08-04 from the corrected all_txt split (4,464 files);
@@ -56,7 +59,9 @@ detection:
   skip_identical: true              # redundant with min_norm_lev (identical text scores 0);
                                     # kept as a cheap guard — no effect measured
   max_matches_per_segment: 0        # superseded by the per-text cap below
-  matches_per_file_pair: 10         # top-10 per (query segment, target TEXT), 2026-09-30:
+  matches_per_file_pair: 10         # top-10 per (query segment, target TEXT), 2026-09-30.
+                                    # At corpus scale this gave 258M pairs (194 GB, 2026-10-06):
+                                    # budget disk, or add a per-segment overall cap.
                                     # the old global top-10 let big commentaries crowd small
                                     # texts out (D829<->D106 gold 4 -> 15/46 with this cap).
                                     # Subset test: 2.1x pairs, est. semantic-only P 0.28 -> 0.29
@@ -110,7 +115,8 @@ core_trim:
 post:                             # precision chain + reading unit (run_pipeline --stage post)
   enabled: false                    # OFF for corpus-wide runs: fast_pair_rank / anchored_zones
                                     # hold the whole pairs CSV in memory (30+ GB here) — use it
-                                    # for text-pair studies, or shard via corpus_rank_driver.py.
+                                    # for text-pair studies, or shard via corpus_zone_driver.py
+                                    # (SEMANTIC_PIPELINE.md, "The two kinds of run").
   symmetric_cap: {enabled: false}   # hurt zones on D829<->D106 (gold 37 -> 35, rejected 3 -> 9)
   blacklist: {enabled: false}       # no measurable effect on D829<->D106 (11 of 10.7k pairs)
   rank:

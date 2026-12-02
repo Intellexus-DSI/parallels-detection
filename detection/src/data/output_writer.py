@@ -49,6 +49,11 @@ class OutputWriter:
         # Ensure output directory exists
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # Single-file mode: a re-run that finds nothing writes nothing, so a
+        # previous run's file must not survive to be read downstream
+        if self.max_lines_per_file <= 0 and self.output_path.exists():
+            self.output_path.unlink()
+
         # In chunked mode, remove leftovers from any previous run: a shorter
         # re-run must not leave surplus stale chunks (or a stale un-suffixed
         # base) for the downstream chunk-combining glob to merge.
@@ -135,8 +140,10 @@ class OutputWriter:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Context manager exit - flush on close."""
-        self.flush()
+        """Context manager exit - flush on close, but not after an error: a
+        crashed run must not leave a partial result that looks complete."""
+        if exc_type is None:
+            self.flush()
 
     @property
     def count(self) -> int:

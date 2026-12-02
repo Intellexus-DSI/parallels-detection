@@ -18,6 +18,7 @@ Usage:
       [--threshold 0.85] [--device cuda]
 """
 
+import unicodedata
 import re
 import argparse
 import json
@@ -51,7 +52,9 @@ def load_corpus(data_dir: Path):
 
 
 def norm_text(t) -> str:
-    return "".join(ch for ch in str(t) if ch.isalnum())
+    """Letters, marks and digits: Tibetan vowel signs / subjoined letters are
+    marks, which isalnum() drops (see BatchedPipeline._normalize_text)."""
+    return "".join(ch for ch in str(t) if unicodedata.category(ch)[0] in "LMN")
 
 
 _VERSE_SPLIT_RE = re.compile(r"/{2,}")
@@ -125,7 +128,11 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
     formulaic_max_files > 0 mirrors detection's stock gate: chain cells with
     a prose side whose normalized text spans more than that many distinct
     File_IDs are skipped (verse exempt, same as detection)."""
-    t = torch.from_numpy(E).to(device)
+    # on CPU, plain numpy: one 768-d dot per chain step is ~4x faster than a torch op
+    # (and ~10x faster than a GPU round trip); same float32 inputs, same chains
+    # (2026-11-30 check on 30k corpus rows)
+    t = None if str(device) == "cpu" else torch.from_numpy(E).to(device)
+    E32 = np.ascontiguousarray(E, dtype=np.float32) if t is None else None
     n = len(seg)
     lines = seg["Source_Line_Number"].values
     key2idx = {}
@@ -136,6 +143,8 @@ def run_chaining(df, E, seg, threshold, device, min_norm_lev=0.0,
         return 0 <= a < n and 0 <= b < n and lines[a] == lines[b]
 
     def sim(a, b):
+        if t is None:
+            return float(E32[a] @ E32[b])
         return float((t[a] * t[b]).sum())
 
     # vectorized seed lookup (df.iterrows is prohibitive at corpus scale)
@@ -447,7 +456,9 @@ def main() -> int:
 
     out = pd.concat([df, pd.DataFrame(added_all)], ignore_index=True) if added_all else df
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(args.output, index=False)
+    tmp = args.output.with_name(args.output.name + ".part")   # a killed write never looks finished
+    out.to_csv(tmp, index=False)
+    tmp.replace(args.output)
     print(f"[boost] wrote {len(out)} rows ({len(df)} original + {len(added_all)} added) to {args.output}")
     return 0
 

@@ -46,7 +46,11 @@ def file_key(fid):
 
 
 def build_sheet(rows, score_col, cut_pct, min_rows):
+    n_all = len(rows)
     rows = [r for r in rows if r.get(score_col)]
+    if len(rows) < n_all:
+        print(f"make_pair_deliverables: {n_all - len(rows):,} rows without {score_col} left out",
+              file=sys.stderr)
     rows.sort(key=lambda r: -float(r[score_col]))
     k = max(min(min_rows, len(rows)), int(len(rows) * cut_pct / 100))
     sel = rows[:k]

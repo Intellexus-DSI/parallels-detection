@@ -40,9 +40,11 @@ class TibetanTextNormalizer:
         
         # Remove spaces between Tibetan characters
         # Pattern: Tibetan char + space + Tibetan char
+        # (lookahead: a consumed right-hand char could not start the next
+        # match, so "ཀ ཁ ག ང" kept every other space — review 2026-11-30)
         text = re.sub(
-            f'({cls.TIBETAN_RANGE})\\s+({cls.TIBETAN_RANGE})',
-            r'\1\2',
+            f'({cls.TIBETAN_RANGE})\\s+(?={cls.TIBETAN_RANGE})',
+            r'\1',
             text
         )
         
