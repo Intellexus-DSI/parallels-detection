@@ -14,7 +14,7 @@ delivered one (55 files), and the 52 segmenter tests pass.
 ## Setup
 
 ```bash
-export PARALLELS_DATA_ROOT=/media/eimtest/data/goody   # inputs + run outputs (see below)
+export PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover   # inputs + run outputs (see below)
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 NUMPY_MADVISE_HUGEPAGE=0
 export CUDA_VISIBLE_DEVICES=<one free GPU, ~18 GB>      # embed and post stages only
 ```

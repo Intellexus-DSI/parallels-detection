@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+# Data folder (eimtest server: /media/eimtest/data/goody/parallels_handover); unset -> paths say so when opened
 DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
 
 OLD = {"derge-kangyur": DATA_ROOT + "/derge-kangyur",

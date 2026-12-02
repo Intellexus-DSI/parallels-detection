@@ -25,7 +25,7 @@ MAX_SYL    = 60
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from stock_phrases import _normalise_for_prefix as normalise  # noqa: E402
 
-# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+# Data folder (eimtest server: /media/eimtest/data/goody/parallels_handover); unset -> paths say so when opened
 DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
 
 def clean(text):

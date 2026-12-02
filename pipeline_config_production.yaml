@@ -20,9 +20,9 @@
 #                                       semantic-only P (0.20-0.55 vs 0.24-0.57).
 #
 # Paths: ${PARALLELS_DATA_ROOT} = the shared data folder (eimtest server:
-# /media/eimtest/data/goody), ${RUN_DIR} = this run's output folder (on the data disk).
+# /media/eimtest/data/goody/parallels_handover), ${RUN_DIR} = this run's output folder (on the data disk).
 # run_pipeline.py fills both in from the environment:
-#   PARALLELS_DATA_ROOT=/media/eimtest/data/goody RUN_DIR=/media/eimtest/data/goody/my_run \
+#   PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover RUN_DIR=/media/eimtest/data/goody/parallels_handover/my_run \
 #     python run_pipeline.py --config pipeline_config_production.yaml
 # Build ${RUN_DIR}/input.jsonl first: scripts/build_input_jsonl.py <corpus dir> -o ...
 # For thousands of texts use scripts/run_corpus.sh (same values, sharded); this file is the

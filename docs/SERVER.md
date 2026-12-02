@@ -13,7 +13,7 @@ them before leaving:
 | GitHub org **Intellexus-DSI**: `parallels-detection` and the private `detect_and_convert` | code; the Tibetan converter submodule | On the server, push over SSH (`git@github.com:Intellexus-DSI/parallels-detection.git`): the HTTPS remote has no credentials there, and `gh` is not installed. |
 | Hugging Face org **Intellexus** | the private encoder `Tib-Bi-Dharma-Tibetan-EWTS-v2` | Not needed on eimtest, where it is cached (`hf_home`), but needed anywhere else. |
 | An account on **eimtest** | running anything | – |
-| **Read access to the data root** `/media/eimtest/data/goody` | every input, model, label and output | It is `drwx------` (owner `goody` only): another account sees nothing. Either change the group and permissions, or move the project folders (see [DATA.md](DATA.md)) to a shared location. |
+| **Read access to the data root** `/media/eimtest/data/goody/parallels_handover` | every input, model, label and output | Its parent is `drwx------` (owner `goody` only): another account sees nothing. The README in that folder gives the commands to open it to one group, or move the folder to the new person. Do not open it to a big group: it holds private encoder weights and scholar labels. |
 | **Google Drive**: the folder "Parallels data for the platform 2026-12-02" and the scholars' sheets (Jingyi's D829 ↔ D106 gold sheet) | platform deliveries; gold | The rclone remote `gdrive` on the server is authorised with Goody's Google account; a successor sets up their own (`rclone config`, scope `drive.file`). |
 | The **email threads** "Database - various" (Tib team), "UHH-RUNI Sanskrit", "First results on the grammatical and Abhidharma texts" | context of every open item | Forward them; see [PEOPLE.md](PEOPLE.md). |
 
@@ -38,7 +38,7 @@ Two options:
 1. **Your own environment** (recommended): `./install.sh` in a fresh Python 3.10 venv (see
    the top-level README). On this server, put the venv and the uv / pip caches on the data
    disk, e.g. `UV_CACHE_DIR=$PARALLELS_DATA_ROOT/caches/uv uv venv --seed -p 3.10 …`.
-   A verified example is `envs/parallels-verify` on the data root.
+   A verified example is `/media/eimtest/data/goody/envs/parallels-verify`.
 2. **The shared conda env** `/opt/anaconda3/envs/torch_env`, which production used. It
    belongs to another user and can change under you. Its torch 2.6 does not work with the
    triton 3.6 someone installed there, so every model load crashes unless triton is
@@ -49,7 +49,7 @@ Two options:
 Environment for every run:
 
 ```bash
-export PARALLELS_DATA_ROOT=/media/eimtest/data/goody
+export PARALLELS_DATA_ROOT=/media/eimtest/data/goody/parallels_handover
 export HF_HOME=$PARALLELS_DATA_ROOT/hf_home HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export NUMPY_MADVISE_HUGEPAGE=0
 ```

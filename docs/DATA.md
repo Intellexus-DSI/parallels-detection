@@ -5,8 +5,10 @@ outputs are too big, and label data must never be committed (see
 [DECISIONS.md](DECISIONS.md#repository)).
 
 All paths below are relative to the data root, `$PARALLELS_DATA_ROOT`. On the eimtest server
-that is `/media/eimtest/data/goody` (also reachable as `/data/goody`; older notes and
-configs use that form). Sizes as of 2026-12-02.
+that is `/media/eimtest/data/goody/parallels_handover`, which has its own README (a map of the
+folders, and how to give another account access). Until 2026-12-02 the same folders sat one level up, in
+`/media/eimtest/data/goody` (also `/data/goody`), and older notes and run configs use those paths;
+symlinks there keep them working. Sizes as of 2026-12-02.
 
 Each section ends with how to rebuild. **Irreplaceable** means there is no other copy and
 no way to recreate it: back it up before the server or the disk goes away.
@@ -44,13 +46,13 @@ The parts come from two split zips on the data root (`Kangyur txt split-*.zip`,
 `Tengyur txt split-*.zip`). Two fixes were applied by hand: D1618a got its missing opening
 folio back from D1618.txt, and D3077's bare prefix became a `{D3077}` marker.
 
-Rebuild: unzip `zips_2026-10-15/texts_derge_corpus_2026-10-05.zip`.
+Rebuild: unzip `archive/zips_2026-10-15/texts_derge_corpus_2026-10-05.zip`.
 
 ### Pipeline input JSONL
 
 Built from a folder of EWTS files by `scripts/build_input_jsonl.py` (Unicode via pyewts,
 about 1.5 min with 32 workers). Every run builds its own; `run_corpus.sh` does it as its
-first stage. The old `derge-both-unicode.jsonl` (July–August runs) is **not** the same text:
+first stage. The old `archive/derge-both-unicode.jsonl` (July–August runs) is **not** the same text:
 for D8, D3790–D3800s, D4016, D4090, D4119 and D4267 it holds more or different text than
 `all_txt`, so offsets into `all_txt` fail for about 4–5% of its rows. Do not use it.
 
@@ -77,7 +79,7 @@ for D8, D3790–D3800s, D4016, D4090, D4119 and D4267 it holds more or different
 `SEQ` has 7.5M surface matches over 10.4M text pairs. Its stock-phrase flags were
 re-computed on 2026-11-30 (titles shared by two translations are no longer "stock",
 translator colophons got their own type), so do not use the 2026-10-07 CSV inside
-`zips_2026-10-15`.
+`archive/zips_2026-10-15`.
 
 ---
 
@@ -89,9 +91,8 @@ translator colophons got their own type), so do not use the 2026-10-07 CSV insid
 | `hf_home/hub/models--Intellexus--Bi-Tib-mbert-v2` | older Tibetan encoder (July 2026), not used now | – | private |
 | `hf_cache/hub/models--Qwen--Qwen3-Embedding-8B` | the Sanskrit encoder | 15 GB | public |
 
-Set `HF_HOME=$PARALLELS_DATA_ROOT/hf_home` (Tibetan) or `hf_cache` (Sanskrit; `sanskrit/paths.py`
-does that by itself) and `HF_HUB_OFFLINE=1`. The other models in `hf_home` (Llama-2, TOFU,
-gpt2-xl, timm, whisper) belong to unrelated projects.
+Set `HF_HOME=$PARALLELS_DATA_ROOT/hf_home` (Tibetan; `run_corpus.sh` does that by itself) or
+`hf_cache` (Sanskrit; `sanskrit/paths.py` does that by itself) and `HF_HUB_OFFLINE=1`.
 
 **Irreplaceable:** if the Intellexus HF repo were ever removed, `hf_home` holds the only copy of the
 pinned encoder weights. Copy that model folder somewhere safe.
@@ -154,8 +155,11 @@ is missing sources H–J.
 
 ### Corpus run (the platform data)
 
-`corpus_run_2026-11-30/` (462 GB, of which `output/` is 37 GB; the rest is intermediates:
-`embedding/`, `detection/`, `boosted/`, `boost_work/`, `zone_work/`, `tmp/`).
+`corpus_run_2026-11-30/` (62 GB). It keeps `output/` (37 GB), the embedding store
+(`embedding/`, 23 GB, reusable for one-vs-corpus queries), `segmentation/`, the offsets
+lookup `segment_char_offsets.csv` and the logs. The boost and zone intermediates (401 GB)
+were deleted on 2026-12-02. Every stage in `state/` is marked done, so a new run needs a new
+folder.
 
 | `output/` file | Rows | What |
 |---|---|---|
@@ -174,8 +178,8 @@ explains every column to the platform team.
 Rebuild: `scripts/run_corpus.sh` with the §2 inputs, about 47 h on one GPU plus 32 cores
 (see its header and [SERVER.md](SERVER.md)).
 
-Older corpus outputs: `zips_2026-10-15/` (the October run: semantic "noseq" layer,
-sequence matching of 2026-10-07, texts) and `merged_matches_2026-11-30/` (merged layer
+Older corpus outputs: `archive/zips_2026-10-15/` (the October run: semantic "noseq" layer,
+sequence matching of 2026-10-07, texts) and `archive/merged_matches_2026-11-30/` (merged layer
 built from the October data); both are superseded by the December run.
 
 ### Tibetan text-pair studies (scholar deliverables)
@@ -185,7 +189,7 @@ built from the October data); both are superseded by the December run.
 | `pairs_2026-11-16/d3319_d3454/` | D3319 ↔ D3454 | Orna's one-sided-marking case; xlsx with wrap text |
 | `pairs_2026-11-01/d1184_d1190/` | D1184 ↔ D1190 | segmentation and offsets aligned with the platform; rows labelled with their platform status; `relaxed/` variant |
 | `orna_2026-11-30/` | D3319 vs D3454 corpus-wide | answer to Orna's point 3 (Nov 30) |
-| `refine_2026-10-02/`, `deliverables_2026-10-0*` | D829 ↔ D106, D1127 ↔ D2644, D1184 ↔ D1190 | the row reviews of October |
+| `archive/refine_2026-10-02/`, `archive/deliverables_2026-*` | D829 ↔ D106, D1127 ↔ D2644, D1184 ↔ D1190 | the deliverables of the September and October row reviews |
 | `kunjing_pad_dkar_2026-11-02/` | Pad dkar commentary vs Kangyur, Tengyur, NyGB | deliverables only (store deleted); **not sent yet** |
 | `bampo_study_2026-11-11/` | – | śloka / bam po length study for Orna (sent) |
 
@@ -207,7 +211,8 @@ built from the October data); both are superseded by the December run.
 |---|---|
 | `Intellectual Ecosystem Database.xlsx` | IED (colophon database); `derge_split_4digit_share/` maps corpus ids to IED's zero-padded numbers, with a README on the letter-suffix differences |
 | `repo_local_files_2026-12-02/` | files that sat untracked in the repo until 2026-12-02 (gold sheet, old experiment yamls, segmented texts, a deck); README inside |
-| `claude_scratch/` | scratch space of the Claude sessions; nothing in it is needed by the pipeline |
+| `archive/` | superseded outputs, proofs of concept, one-off scripts and loose texts of 2026; nothing current reads them |
 
-Everything else on the data root (SCULPT, TOFU, fMRI, podcast, `used-vs-present`, …) belongs to
-unrelated projects.
+Outside the data root, in `/media/eimtest/data/goody`: `claude_scratch/` (scratch of the Claude
+Code sessions, not needed by anything), the Python envs, and unrelated projects (SCULPT, TOFU,
+fMRI, podcast, `used-vs-present`, …).

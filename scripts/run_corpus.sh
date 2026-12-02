@@ -33,7 +33,7 @@
 #               the GPU), cpu: ~6 (each ~20 GB RAM)            (default 1)
 #   PY          python (default: python on PATH; eimtest server: /opt/anaconda3/envs/torch_env/bin/python)
 #   HF_HOME     HF cache holding the encoder (default $PARALLELS_DATA_ROOT/hf_home when that is set;
-#               eimtest server: /media/eimtest/data/goody/hf_home). The run is offline: cache it first
+#               eimtest server: /media/eimtest/data/goody/parallels_handover/hf_home). The run is offline: cache it first
 #   KEEP_CHUNKS 1 = keep detection chunks after boost          (default 0: deleted, ~200 GB)
 #
 # Stages (each resumes: state/<stage>.done; a failed stage stops the run, rerun to resume):

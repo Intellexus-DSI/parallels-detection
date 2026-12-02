@@ -58,7 +58,7 @@ when `nvidia-smi` exists; `CPU=1` forces CPU builds) and the private `detect_and
 submodule (Tibetan Unicode → EWTS), then runs the unit tests. Two private Intellexus
 resources are needed: the `detect_and_convert` GitHub repo and the Hugging Face encoder
 `Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2` (`huggingface-cli login`; on the eimtest server
-it is cached: `HF_HOME=/media/eimtest/data/goody/hf_home HF_HUB_OFFLINE=1`; see `docs/SERVER.md`). The stage
+it is cached: `HF_HOME=/media/eimtest/data/goody/parallels_handover/hf_home HF_HUB_OFFLINE=1`; see `docs/SERVER.md`). The stage
 folders are not pip-installed: `run_pipeline.py` runs each one from its own folder.
 
 Check the whole pipeline (about 1.5 minutes on CPU; the example config on the 3-text

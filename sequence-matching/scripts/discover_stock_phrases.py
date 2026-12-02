@@ -33,7 +33,7 @@ csv.field_size_limit(10 ** 8)
 # parameters
 # ---------------------------------------------------------------------------
 
-# Data folder (eimtest server: /media/eimtest/data/goody); unset -> paths say so when opened
+# Data folder (eimtest server: /media/eimtest/data/goody/parallels_handover); unset -> paths say so when opened
 DATA_ROOT = os.environ.get("PARALLELS_DATA_ROOT") or "PARALLELS_DATA_ROOT-is-not-set"
 DEFAULT_CSV    = DATA_ROOT + "/output/kangyur_tengyur_all_vs_all.csv"
 DEFAULT_OUT    = DATA_ROOT + "/output/stock_phrase_discovery.docx"

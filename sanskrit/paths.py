@@ -2,7 +2,7 @@
 
 Code lives in this folder; inputs and run outputs live under one data root, set with
 the environment variable PARALLELS_DATA_ROOT (on the eimtest server:
-/media/eimtest/data/goody). Every driver builds its paths from DATA_ROOT, e.g.
+/media/eimtest/data/goody/parallels_handover). Every driver builds its paths from DATA_ROOT, e.g.
 DATA_ROOT/harunaga_texts_2026-11-10/{raw,run,jr_run,deliverables}.
 
 If the variable is not set, paths start with "PARALLELS_DATA_ROOT-is-not-set/", so the
