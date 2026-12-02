@@ -1,0 +1,110 @@
+# Decisions
+
+The rules the project runs by, and why. Each one was a deliberate choice, usually after a
+measurement or a scholar's review. Change one only for a reason at least as strong, and
+record the new reason here. The numbers behind the post-chain thresholds are in
+[VALIDATION.md](VALIDATION.md); words like *zone*, *row* and *near-quote* are explained in
+[GLOSSARY.md](GLOSSARY.md).
+
+## What the project is for
+
+Finding passages in the canon that say the same thing **in different words**:
+translations of one passage, paraphrase, adaptation. Verbatim reuse is already found by
+sequence matching (the surface channel). The semantic pipeline exists for the parallels that
+string matching cannot see. Everything below follows from that goal.
+
+## Standing rules
+
+| Rule | Since | Why |
+|---|---|---|
+| **No LLM anywhere between corpus and scholar.** Encoders, string measures and corpus statistics only. LLM judges were used during development to compare settings, never at runtime. A local *encoder* is fine (Qwen3-Embedding-8B for Sanskrit); a generative model in the pipeline is not. | 2026-09-07 | Reproducibility, cost at corpus scale, and the scholars' trust: every row must be explainable by a score. Considered and declined twice: LLM judging of the output (Aug 2026) and fine-tuning the encoder on judged pairs. |
+| **The surface stage always runs.** Whatever sequence matching finds is surface-level and leaves the semantic set. A row is surface-level when **at least half of each side** lies inside surface matches (`coverage: 0.5`). | 2026-11-01 | Scholars read the semantic files as "independent wording"; shared-wording rows there read as errors (Orna, Aug and Oct 2026). The October platform used `coverage 0` (any overlap), which removed real semantic rows such as the D3319/D3454 opening. |
+| **Near-quotes are routed, not dropped.** Rows that the string, quoted-lemma or vocabulary gates catch go to the near-quote file. | 2026-11-02 | They are close quotations with variation (a word swapped, a gloss inserted) that sequence matching misses and scholars want to see. Dropping them lost every one of them. |
+| **Judge changes on semantic-only precision/recall and scholar gold only.** "Semantic + formulaic" precision does not count. | 2026-09-30 | Formulaic overlap (shared stock frames, doctrinal commonplaces) is a non-match for the scholars. A change that only raises sem+form precision (e.g. the ranker's top-20% cut) does not help. |
+| **Deliverables are in document order** (position in the first text, then the second), with the strength columns kept so readers can re-sort. | 2026-08-11 | Scholars read along the text; score order scatters passages from all over the work. |
+| **The delivery unit is the zone and its rows**, not isolated pairs. | 2026-10 (regions from 2026-09-07) | Genuine engagement forms runs; isolated pairs are where the noise is. Orna found flat pair lists ~85% non-matches. |
+| **Stock-phrase removal applies to prose only**; verse sides are exempt in both pipelines. | 2026-08-11 | A formula inside a metrical line is composed text, not boilerplate. Pairs where both sides are stock were 100% positive in the August audit. |
+| **Always use the fast ranker** (`scripts/fast_pair_rank.py`), also for Sanskrit. | 2026-09-15 | Same results as the exact `pair_rank.py` (Spearman 0.996, 100% band agreement on D829 ↔ D106), 28× faster. |
+| **No core trim in Sanskrit runs**: deliverables carry full segments. | 2026-09-15 | Goody's call for the Sanskrit scholars: full units are easier to judge than trimmed cores. |
+| **Each corpus run re-segments and re-embeds**; no store is reused. | 2026-11-30 | Stores from older runs had other segmentations; mixing them breaks offsets and ids. |
+
+## The models
+
+- **Tibetan: `Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2`** (revision pinned in `run_pipeline.py`).
+  Alternatives were tested on the D829 ↔ D106 gold sheet and lost:
+  - Qwen3-Embedding-8B found 7 of the 46 gold pairs, against 29 for Tib-Bi-Dharma, at the same depth.
+  - The Tib ModernBERT listwise v3 encoder found 17–24 of 46, even after re-calibrating every threshold. It is a slightly better re-ranker, not a better retriever.
+- **Sanskrit: `Qwen/Qwen3-Embedding-8B`**, threshold 0.72. Its cosines sit on another scale
+  from Tib-Bi's, so never copy a Tibetan threshold across without checking it.
+- Use the trained `model.encode()` output only. The dual-layer "lexical / semantic layers"
+  idea was measured and removed in July 2026: random pairs score 0.89 there.
+
+## Detection and the post chain
+
+- **Threshold 0.75 for detection.** Zone alignment then admits rows down to 0.65 inside a zone.
+  - Precision by band, D829 ↔ D106: 0.70–0.75 is ~47% positive, 0.75–0.80 is 75%, and ≥ 0.80 is 97%.
+  - Raising the threshold to 0.80 hurts: the paraphrases this project wants sit at 0.70–0.80.
+  - Gold pairs have a median cosine of 0.75, and only 2 of the 46 reach 0.85.
+- **The match cap is per text pair** (`matches_per_file_pair: 10`), not global. With a global cap of 10 per segment, three
+  huge commentaries crowded D106 out of D829's lists, and gold recall fell to 4/46.
+  At corpus scale this gives ~275M detected pairs, which the sharded corpus path handles.
+- **Zones + in-order alignment are a text-pair tool.** On known related pairs they raise
+  precision a lot (D829 ↔ D106: semantic-only P 0.78, gold 30/46). On a random 300-text subset
+  they did not beat raw pairs. So the corpus run delivers them, but the precision
+  claims hold only for related pairs.
+- **Alignment may run in reordered blocks**: D829 reworks D106 in reordered blocks, and a
+  single global order drops the gold chapter from 37 to 11 rows.
+- **Merged rows extend; they never re-cut.** Two other designs were tried: a DP over all merge sizes, and merging only where single segments score below 0.75. Both lost good rows.
+- **The hub filter runs only inside `anchored_zones.py`.** As a standalone step before zones, it cut gold from 29 to 19/46.
+- **The row re-cut moves cuts only to clause boundaries** (shad or converb), within ±10
+  syllables. It never adds or drops rows.
+
+## Sequence matching
+
+- Syllable mode, k = 5, max gap 10, min score 10. A surface match keeps its closing shad
+  (`/`, `//`), as Orna asked.
+- **OCR'd e-texts need character mode** (`preprocessing.token_mode: char`, `seeding.k: 25`). Use it when under ~85% of a text's syllables appear in the Derge vocabulary.
+  - On BDRC OCR the best match score rose 20–50×, while unrelated controls stayed at 0.
+  - Lowering syllable k instead does not work: seeds explode.
+- **Stock phrases.** The list is `sequence-matching/stock_phrase_prefixes.txt` (scholar-confirmed) plus structural rules for openings, mantras and colophons.
+  - When a scholar reports a missed stock phrase, append it to the list and re-flag with `reclassify_stock_phrases.py`. Containment is fuzzy (partial ratio ≥ 90).
+  - A title shared by two translations is evidence that they are the same work, not boilerplate. Since 2026-11-30 such matches are never flagged stock.
+
+## Tried and rejected: don't retry without a new idea
+
+Each was measured on scholar gold or judged labels. The project notes keep the numbers.
+
+| Idea | Result |
+|---|---|
+| CSLS, ABTT, whitening, LEACE erasure of collection directions, as pair-level re-scoring | raw cosine separates best (AUC 0.77 vs ≤ 0.67) |
+| Mutual-rank (each other's nearest neighbour corpus-wide) as a lead tier | gold 29 → 0–1/46: real paraphrases are not each other's nearest neighbours in dense registers |
+| Surface-feature classifiers (GBM, logistic) for semantic vs formulaic | ceiling P ≈ 0.49; frames differ lexically by construction |
+| Global order-consistency filter (LIS) | D829 reorders D106 in blocks; it removes gold zones |
+| Zone significance by a Poisson scan statistic | no better than the zone rule in use |
+| Two-segment window re-scoring, second-encoder agreement, context-smoothed embeddings | AUC 0.50–0.56 |
+| Late chunking, token-level max-sim | the encoder was not trained for token interactions |
+| Normalising encoder input (strip `_`, space after shad) | no change (±0.01) |
+| Excluding matches inside one collection (Prajñāpāramitā, dhāraṇī), as BuddhaNexus does | neutral at best, harmful otherwise |
+| fp16 for the row re-cut | 1.65× faster, but 0.15–0.2% of rows cut differently |
+| Sequential matcher for char offsets | worse than the drift-corrected pins in use |
+
+Ideas still open are in [OPEN_ISSUES.md](OPEN_ISSUES.md#ideas-not-yet-tried).
+
+## Repository
+
+- **Never commit label data** (scholar or judged): it lives on the data disk ([DATA.md](DATA.md#4-labels)).
+- **No experiment configs in git.** Keep only the curated configs: `pipeline_config.yaml` and
+  `pipeline_config_production.yaml`. Local run configs for sequence matching go in the
+  ignored `sequence-matching/runs/`.
+- **No machine paths in tracked defaults.** Use repo-relative defaults or
+  `${PARALLELS_DATA_ROOT}`.
+- The Derge corpus is still in git history (~268 MB of `.git`). A history rewrite would
+  shrink it but forces every clone to re-clone; it has not been done.
+
+## Working rules Goody gave the Claude Code sessions
+
+If you use Claude Code on this project too, these were the standing instructions:
+
+- Email to scholars or the platform team: **always a draft**, never sent by the assistant.
+- Nothing on the root disk; all outputs and scratch go under the data root (`final_output_dir: null` for big runs).
+- GPUs: check `nvidia-smi`, use free ones only; see [SERVER.md](SERVER.md).

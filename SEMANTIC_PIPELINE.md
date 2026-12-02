@@ -58,7 +58,7 @@ when `nvidia-smi` exists; `CPU=1` forces CPU builds) and the private `detect_and
 submodule (Tibetan Unicode → EWTS), then runs the unit tests. Two private Intellexus
 resources are needed: the `detect_and_convert` GitHub repo and the Hugging Face encoder
 `Intellexus/Tib-Bi-Dharma-Tibetan-EWTS-v2` (`huggingface-cli login`; on the eimtest server
-it is cached: `HF_HOME=/media/eimtest/data/goody/hf_home HF_HUB_OFFLINE=1`). The stage
+it is cached: `HF_HOME=/media/eimtest/data/goody/hf_home HF_HUB_OFFLINE=1`; see `docs/SERVER.md`). The stage
 folders are not pip-installed: `run_pipeline.py` runs each one from its own folder.
 
 Check the whole pipeline (about 1.5 minutes on CPU; the example config on the 3-text
@@ -97,7 +97,8 @@ python run_pipeline.py --config pipeline_config.yaml --skip families --skip regi
 
 ### Data
 
-No data is kept in this repository. Point the config at your own files:
+No data is kept in this repository ([docs/DATA.md](docs/DATA.md) lists what exists on the
+data disk). Point the config at your own files:
 
 - `segmentation.input_file`: the texts as JSONL (see `segmentation/README.md`;
   `scripts/build_input_jsonl.py` builds it from a folder of EWTS `.txt` files).
@@ -183,7 +184,10 @@ Scholar-facing Word and CSV deliverables are built from these files with
 - `segmentation/`, `embedding/`, `enriching/` READMEs: stage options.
 - `sequence-matching/README.md`: the surface channel on its own.
 - `sanskrit/README.md`: Sanskrit pair runs (segmentation, Qwen3 encoder, the same post chain).
-- `pipeline_config_production.yaml`: why each threshold has its value.
+- `pipeline_config_production.yaml` and `docs/VALIDATION.md`: why each threshold has its value.
+- `docs/DATA.md`: every input, model, label set and output on the data disk, and how to rebuild it.
+- `docs/DECISIONS.md`, `docs/OPEN_ISSUES.md`: standing rules, rejected ideas, open work.
+- `docs/GLOSSARY.md`: zone, row, near-quote, surface, stock phrase, pratīka, ….
 
 ## Tests
 

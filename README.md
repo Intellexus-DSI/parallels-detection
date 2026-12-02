@@ -6,7 +6,13 @@ and paraphrase in other words (**semantic**). No LLM at any stage: encoder embed
 string measures and corpus statistics only.
 
 The repository holds code, configs and a 3-text test fixture. Corpora, embeddings, labels
-and run outputs live on the data disk (see [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#data)).
+and run outputs live on the data disk: [docs/DATA.md](docs/DATA.md) lists each one, where it
+is and how to rebuild it.
+
+**New to the project?** Read this page, then [docs/DECISIONS.md](docs/DECISIONS.md) (why
+things are the way they are), [docs/OPEN_ISSUES.md](docs/OPEN_ISSUES.md) (what is unfinished
+and who is waiting) and [docs/SERVER.md](docs/SERVER.md) (access checklist, the shared
+server's traps).
 
 ## Setup
 
@@ -67,7 +73,8 @@ segmentation/ embedding/ detection/ enriching/   pipeline stages (each with a RE
 scripts/                         post chain, corpus run, deliverables (scripts/README.md)
 sequence-matching/               the surface channel (own README)
 sanskrit/                        Sanskrit segmentation and pair runs (own README)
-docs/VALIDATION.md               why each threshold has its value
+docs/                            DATA, DECISIONS, OPEN_ISSUES, VALIDATION (numbers behind
+                                 each threshold), GLOSSARY, PEOPLE, SERVER (+ access checklist)
 tests/                           smoke test + fixture (unit tests sit next to the code)
 install.sh, requirements.txt     environment
 pyshim/                          torch/triton workaround for the shared server env
