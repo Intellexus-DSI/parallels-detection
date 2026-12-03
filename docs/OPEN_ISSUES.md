@@ -35,6 +35,11 @@ were not sent or forwarded before Goody left, ask the person for the thread.
 
 ### Corpus
 
+- **Split-text corrections pending (Dec 2026).** Dibhya is correcting the "Kangyur/Tengyur txt
+  split" Drive folders: D505a (a short mantra at 286a6–7, still inside D505) has no part file, and
+  Orna saw a stray `??` after D4419b (the 2026-10-05 copy is clean). None of this is in the corpus
+  run. When the team says they are done: rebuild with `build_platform_corpus.py` (DATA.md §1), then
+  re-run sequence matching and the corpus.
 - **Results computed before 2026-07-30 are incomplete for about 90 texts.** The volume → text
   split dropped continuation volumes. It also glued the catalogue volumes onto D845 and D4464, and
   hid unmarked texts (D2306–D2312 and 15 others) inside their neighbours. This

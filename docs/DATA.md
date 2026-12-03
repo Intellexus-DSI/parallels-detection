@@ -42,11 +42,24 @@ volume → text map `corpus_volume_map.json` / `.txt`).
 | `texts_derge_corpus_2026-10-05/corpus/` | 4,556 EWTS files: `all_txt` with the 39 longest texts replaced by 131 parts (ids like `D44aq`, `D7a`, `D44_colophon`) | 380 MB |
 | `texts_derge_corpus_2026-10-05/split_mapping.json` | split file names → the platform's text ids | 4 KB |
 
-The parts come from two split zips on the data root (`Kangyur txt split-*.zip`,
-`Tengyur txt split-*.zip`). Two fixes were applied by hand: D1618a got its missing opening
-folio back from D1618.txt, and D3077's bare prefix became a `{D3077}` marker.
+The parts come from the Tibetan team's two Google Drive folders "Kangyur txt split" and
+"Tengyur txt split" (Dibhya keeps them; Orna checks). The copies used here were downloaded on
+2026-10-05: `Kangyur txt split-*.zip` and `Tengyur txt split-*.zip` on the data root. When a text has
+parts, its whole base file is dropped, so the parts must cover all of it.
 
-Rebuild: unzip `archive/zips_2026-10-15/texts_derge_corpus_2026-10-05.zip`.
+Rebuild (also after the team corrects the folders): download both folders from Drive as zips, then
+
+    python scripts/inputs/build_platform_corpus.py --base "$PARALLELS_DATA_ROOT/all_txt" \
+        --split "Kangyur txt split-....zip" --split "Tengyur txt split-....zip" \
+        -o "$PARALLELS_DATA_ROOT/texts_derge_corpus_YYYY-MM-DD" \
+        --compare "$PARALLELS_DATA_ROOT/texts_derge_corpus_2026-10-05"
+
+It converts the parts to Unix line ends, re-applies the two hand fixes (D1618a gets its missing
+opening folio from D1618.txt; D3077's bare prefix becomes a `{D3077}` marker) where still needed,
+stops on file names it cannot read (such as a stray `??`), and warns when a text's parts do not add
+up to its base text (`build_report.txt`). On the 2026-10-05 zips it reproduces
+`texts_derge_corpus_2026-10-05` byte for byte. A changed corpus needs a new sequence-matching run
+(`SEQ`) and a new corpus run, because all offsets refer to the corpus files.
 
 ### Pipeline input JSONL
 

@@ -12,6 +12,7 @@ items per person are in
 | **Orna** | Tibetologist; leads the Tibetan scholar team's review; main reviewer of both channels | Pair deliverables (Word / xlsx, document order, zone and row files), the platform, one-off studies (bam po / śloka) | Marks rows in the Word files (colour scheme below) or sends notes by email / WhatsApp. Reports missed stock phrases, which go into `stock_phrase_prefixes.txt`. Her notes led to `row_recut.py`, the merged rows, the near-quote channel and the surface rule. |
 | **Dorji** | Tibetan scholar; reviews with Orna | Same files as Orna | Co-reviewed D1127 ↔ D2644 (Oct 2026); marked 200 stock-phrase candidates (files marked "DW"). |
 | **Jingyi** | Tibetan scholar | D829 ↔ D106 material | Made the 46-pair gold sheet (a Google Sheet she keeps), judged 40 regions, reviewed the D829 ↔ D106 rows line by line, and made the multi-witness comparative sheet. |
+| **Dibhya** (Dibhya Prakash) | PhD student working with Orna; keeps the split texts | – | Keeps the "Kangyur txt split" / "Tengyur txt split" Drive folders, the source of the platform's split texts (`build_platform_corpus.py`, DATA.md §1). Corrections go into those folders only (agreed 2026-12-03). |
 | **Tib team** | The scholars using the platform | The platform | Sent a 25-point platform review (2026-12-01): the matching points are ours, the UI points are the platform team's. |
 
 **Colour scheme of the Word reviews** (Oct 2026); keep it when asking for new reviews, so

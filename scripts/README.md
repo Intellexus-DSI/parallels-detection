@@ -24,7 +24,7 @@ script run by hand behaves like the pipeline. The measurements behind the values
 | make the scholar workbook of a text-pair study | `deliverables/make_pair_xlsx.py` on the post chain's `*_zones/` folder (recipe: SEMANTIC_PIPELINE.md) |
 | make Word/CSV zone and row files | `deliverables/make_zone_deliverables.py`, once per channel file |
 | run the whole corpus (platform layers) | `corpus_run/run_corpus.sh ROOT` (its header lists the inputs and options) |
-| build `run_corpus.sh`'s inputs | `inputs/build_input_jsonl.py` (texts → input.jsonl), `inputs/build_corpus_stats.py` (CORPUS_STATS), `../sequence-matching/run_corpus_seqmatch.sh` (SEQ) |
+| build `run_corpus.sh`'s inputs | `inputs/build_platform_corpus.py` (CORPUS, SPLIT_MAP), `inputs/build_input_jsonl.py` (texts → input.jsonl), `inputs/build_corpus_stats.py` (CORPUS_STATS), `../sequence-matching/run_corpus_seqmatch.sh` (SEQ) |
 | compare a few texts against the whole corpus | `tools/query_vs_corpus_detect.py` (last used 2026-11-02; no turnkey launcher) |
 | score output against a gold sheet | `tools/eval_gold.py --gold GOLD.csv` (gold sheets are not in the repo) |
 
@@ -56,6 +56,7 @@ script run by hand behaves like the pipeline. The measurements behind the values
 | Script | Does |
 |---|---|
 | `build_input_jsonl.py` | EWTS `{file_id}.txt` files → the segmentation input (Unicode JSONL) |
+| `build_platform_corpus.py` | `all_txt` + the team's "Kangyur/Tengyur txt split" folders → the platform corpus (`CORPUS`) and `split_mapping.json` (`SPLIT_MAP`); checks the parts |
 | `build_corpus_stats.py` | corpus syllable statistics (IDF) from an embedding store: `post.rank.corpus_stats`, `CORPUS_STATS` |
 | `resplit_derge_corpus.py` | Esukhia Derge volumes → one Wylie file per text (the 2026-07-30 split rules) |
 | `verify_derge_split.py` | checks a re-split against the previous one |
