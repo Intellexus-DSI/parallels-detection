@@ -83,6 +83,12 @@ raw text ──► segmenter ──► <key>_matcher_units.json ──► run_jr
    `make_review_xlsx.py` (carries Harunaga's comments to a new segmentation),
    `split_seg_xlsx.py` (splits a workbook that is too big to e-mail).
    `compare_labels.py <set>` tracks where earlier scholar labels land in a new run.
+   Grammar × Abhidharma sources (Shanshan Jia, 2 Dec. 2026): `grammar_sources.py` searches every
+   Abhidharma unit against the six grammatical texts cut by sūtra (Aṣṭādhyāyī, Vārttika,
+   Mahābhāṣya, Kāśikā, Nyāsa, Padamañjarī; ṅ/ṃ/m folded), then `make_sources_xlsx.py` turns the
+   v4 workbook into v5: a 'Sources' sheet with the oldest text as main entry and later
+   occurrences as a sub-layer, exact Nyāsa/Padamañjarī sūtras, semantic pairs grouped likewise.
+   Inputs: `$PARALLELS_DATA_ROOT/shanshan_texts_2026-10-20/raw/by_sutra_2026-12-02/`.
 
 Check after a change: re-run into a scratch output root and compare with the delivered run:
 
