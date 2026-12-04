@@ -9,7 +9,8 @@
 
 Reads the v4 workbook (Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx), the hits of
 grammar_sources.py, and Shanshan's by-sūtra Nyāsa / Padamañjarī e-texts. Writes
-deliverables/Grammar_x_Abhidharma_parallels_v5_2026-12-03.xlsx:
+deliverables/Grammar_x_Abhidharma_parallels_v6_2026-12-04.xlsx (v6 = v5 with the Abhidharma
+text always on side A, 4 Dec. 2026):
 
   About, Summary             as v4, with a "what changed" block
   Sources                    NEW: one entry per Abhidharma passage that shares wording with
@@ -38,10 +39,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from grammar_sources import ABHI, EMB, GRAMMAR, RANK, RAW, RUN, clean_commentary  # noqa: E402
 from normalise import norm_for_match  # noqa: E402
 
-DATE = "2026-12-03"
+DATE = "2026-12-03"         # date of the sources search (hits folder)
+VERSION, OUT_DATE = "v6", "2026-12-04"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
 HITS = os.path.join(RUN, "shanshan", "sources_2026-12-03")
-OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_v5_{DATE}.xlsx")
+OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
 
 NAME = dict(GRAMMAR)
 CODE_OF = {"Kāśikāvṛtti": "K", "Mahābhāṣya": "M", "Nyāsa": "N", "Padamañjarī": "P"}
@@ -49,6 +51,7 @@ ABHI_NAMES = {v[1]: k for k, v in ABHI.items()}
 BOLD, WRAP = Font(bold=True), Alignment(wrap_text=True, vertical="top")
 SUB_FONT = Font(italic=True, color="555555")
 FILL_MAIN, FILL_ABHI = PatternFill("solid", fgColor="EAF2FB"), PatternFill("solid", fgColor="FBEAEA")
+SIDE_NAME = {"Text A": "Abhidharma text", "Text B": "Grammatical text"}
 LABEL_COLS = ["Label (S/Q/T/N)", "Worth showing? (yes/no)", "Comment"]
 STRONG, NEW_SYL = 20.0, 6
 WEAK_ROOT = 16.0          # A / V attributions below this score are shown with "(?)"
@@ -264,6 +267,8 @@ def side_cols(header):
 
 
 def copy_sheet(wb, src, drop_labels=False):
+    """Copy a v4 sheet with the Abhidharma text always on side A, the grammatical text on B
+    (v4 put whichever text came first in the pair run on A)."""
     rows = list(src.iter_rows(values_only=True))
     header = list(rows[0])
     sides = side_cols(header)
@@ -271,14 +276,23 @@ def copy_sheet(wb, src, drop_labels=False):
         keep = [k for k, h in enumerate(header) if h not in LABEL_COLS]
     else:
         keep = list(range(len(header)))
+    ta, tb = header.index("Text A"), header.index("Text B")
+    width = tb - ta                                   # both sides have the same columns
+    swap = list(range(len(header)))
+    swap[ta:tb], swap[tb:tb + width] = range(tb, tb + width), range(ta, tb)
+    out_header = [SIDE_NAME.get(h, h) for h in header]
     ws = wb.create_sheet(src.title)
-    ws.append([header[k] for k in keep])
+    ws.append([out_header[k] for k in keep])
     for c in ws[1]:
         c.font, c.alignment = BOLD, WRAP
     for r in rows[1:]:
         r = list(r)
         for t, rf, tx in sides:
             r[rf] = fix_ref(r[t], r[rf], r[tx])
+        if r[ta] not in ABHI_NAMES:
+            if r[tb] not in ABHI_NAMES:
+                raise ValueError(f"{src.title}: no Abhidharma side in {r}")
+            r = [r[j] for j in swap]
         ws.append([r[k] for k in keep])
     for k in keep:
         letter = col(keep.index(k) + 1)
@@ -335,6 +349,17 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v6, 4 Dec 2026)",
+     "Every sheet now has the Abhidharma text on the left (columns 'Abhidharma text') and the "
+     "grammatical text on the right ('Grammatical text'); v4 and v5 put whichever text came "
+     "first in the run on the left, so the sides were mixed in 'Shared wording' and 'Short "
+     "overlaps'. Nothing else changed."),
+    ("Where to comment",
+     "Sources, Semantic rows, Shared vocabulary and Semantic pairs (columns Label / Worth "
+     "showing? / Comment). 'Shared wording' and 'Short overlaps' are reference lists without "
+     "label columns: everything in 'Shared wording' is in 'Sources' too, grouped by source, "
+     "apart from 18 short stock phrases."),
+    ("", ""),
     ("What changed (v5, 3 Dec 2026)",
      "Following Shanshan Jia's notes of 2 Dec. 2026 on the v4 file:"),
     ("", "1. New sheet 'Sources'. One entry per Abhidharma passage whose wording is found in "
@@ -385,7 +410,7 @@ def main():
     about = wb.create_sheet("About")
     for r in [list(x) for x in src["About"].iter_rows(values_only=True)][:2]:
         about.append(r)
-    about["A1"].value = "Grammatical × Abhidharma texts: parallels (v5)"
+    about["A1"].value = f"Grammatical × Abhidharma texts: parallels ({VERSION})"
     for r in ABOUT_NEW:
         about.append(list(r))
     for r in list(src["About"].iter_rows(values_only=True))[2:]:
@@ -396,7 +421,8 @@ def main():
         for c in row:
             c.alignment = WRAP
     about["A1"].font = Font(bold=True, size=13)
-    about["A3"].font = BOLD
+    for cell in ("A3", "A4", "A6"):
+        about[cell].font = BOLD
     copy_sheet(wb, src["Summary"])
     kept = sources_sheet(wb, hits, load_abhi(), a_text)
     copy_sheet(wb, src["Shared wording"], drop_labels=True)
