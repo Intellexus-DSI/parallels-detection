@@ -106,7 +106,7 @@ The output CSV contains one row per match with the following columns:
 |-----------|----------------------------------------------------------|
 | `file_a`  | Filename of the first document in the pair.              |
 | `file_b`  | Filename of the second document in the pair.             |
-| `score`   | Alignment score of the match (higher = stronger match).  |
+| `score`   | Raw Smith-Waterman score of the match: +1 per identical syllable, minus mismatches and gaps, so it grows with length (12 identical syllables score 12). Use `identity_pct` to show it as a percentage. |
 | `text_a`  | The matched text segment from document A (original text, with whitespace/markers preserved). |
 | `text_b`  | The matched text segment from document B.                |
 | `start_a` | Character offset where the match begins in document A.   |
@@ -118,8 +118,12 @@ The output CSV contains one row per match with the following columns:
 | `stock_phrase` | `True` when the match is a known stock phrase (mantras excluded). A match whose two sides carry the same Tibetan title (`bod skad du ...`) is never stock: it shows the texts are one work. |
 | `mantra`  | `True` when a mantra makes up at least half of a side (`MANTRA_MIN_SHARE`); a short mantra inside a longer passage leaves the match ordinary. Mutually exclusive with `stock_phrase`. |
 | `stock_phrase_type` | `opening`, `concluding`, `chapter_ending`, `discovered`, `colophon` (translator colophons whose Sanskrit names look like mantra runs), or empty for mantras and non-stock matches. |
+| `identity_pct` | The score as a percentage (0-100): the two matched passages re-aligned end to end, syllable by syllable, with the same scoring; identical syllables / alignment columns (each aligned pair and each gap is one column) * 100. 100 = the same syllables in the same order; it does not grow with length. Shown on the platform since Dec 2026 (the Tib team asked for both scores in %). |
+| `syl_a`, `syl_b` | Length of the match in syllables on each side (folio markers and shad not counted). |
 
 `scripts/reclassify_stock_phrases.py IN.csv -o OUT.csv` applies the shared-title and mantra-share rules (2026-11-30) to an existing output without re-running the matcher.
+
+`scripts/add_identity_pct.py IN.csv -o OUT.csv` adds `identity_pct`, `syl_a`, `syl_b` to an output written before Dec 2026, same rows and order.
 
 Results are sorted by file pair, then by `start_a` (document order) within each pair; the `score` column is kept for re-sorting. Exception: with `incremental_csv` (all corpus runs) rows are appended as each text pair finishes, so pairs come in completion order (within a pair still by `start_a`); sort afterwards if order matters.
 

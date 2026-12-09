@@ -20,6 +20,8 @@ RESULT_COLUMNS = [
     "file_a", "file_b", "score", "text_a", "text_b",
     "start_a", "end_a", "start_b", "end_b",
     "len_a", "len_b", "stock_phrase", "mantra", "stock_phrase_type",
+    # score as a percentage (syllable_identity) and match length in syllables
+    "identity_pct", "syl_a", "syl_b",
 ]
 
 # ---------------------------------------------------------------------------
@@ -92,6 +94,53 @@ def tokenize_ewts_syllables(text, strip_newlines=True, strip_markers=True, strip
             syllables.append((syllable, start, i))
 
     return syllables
+
+
+def syllable_identity(text_a, text_b, strip_chars="", aligner=None):
+    """Percent identity of a surface match, for showing the score as a percentage.
+
+    The raw Smith-Waterman score grows with the length of the match (12 identical
+    syllables score 12), so it cannot be read as a percentage. This re-aligns the
+    two matched passages end to end, syllable by syllable, with the matcher's own
+    scoring (pass the same ``aligner`` settings, in global mode) and returns
+
+      (identity_pct, syl_a, syl_b, score)
+
+    identity_pct = identical syllables / alignment columns * 100, where every
+    aligned pair (identical or not) and every gap is one column; syl_a / syl_b =
+    syllables per side. 100 means both sides are the same syllables in the same
+    order. ``score`` is the global alignment score; for a match produced by the
+    matcher it normally equals the stored score.
+    """
+    syl_a = [s for s, _, _ in tokenize_ewts_syllables(text_a, strip_chars=strip_chars)]
+    syl_b = [s for s, _, _ in tokenize_ewts_syllables(text_b, strip_chars=strip_chars)]
+    n_a, n_b = len(syl_a), len(syl_b)
+    if not n_a or not n_b:
+        return 0.0, n_a, n_b, 0.0
+    if aligner is None:
+        aligner = identity_aligner()
+    vocab = {t: chr(_PUA_START + i) for i, t in enumerate(sorted(set(syl_a) | set(syl_b)))}
+    dense_a = "".join(vocab[s] for s in syl_a)
+    dense_b = "".join(vocab[s] for s in syl_b)
+    best = next(iter(aligner.align(dense_a, dense_b)))
+    pairs = identical = 0
+    for (a0, a1), (b0, b1) in zip(*best.aligned):
+        pairs += a1 - a0
+        identical += sum(x == y for x, y in zip(dense_a[a0:a1], dense_b[b0:b1]))
+    columns = n_a + n_b - pairs
+    return round(100.0 * int(identical) / int(columns), 1), n_a, n_b, float(best.score)
+
+
+def identity_aligner(match_score=1.0, mismatch_score=-1.2, open_gap_score=-0.6,
+                     extend_gap_score=-3.5):
+    """Global aligner for syllable_identity; defaults = config.yaml production scoring."""
+    aligner = PairwiseAligner()
+    aligner.mode = 'global'
+    aligner.match_score = match_score
+    aligner.mismatch_score = mismatch_score
+    aligner.open_gap_score = open_gap_score
+    aligner.extend_gap_score = extend_gap_score
+    return aligner
 
 
 def build_syllable_encoding(*token_lists):
@@ -760,9 +809,11 @@ def _prep_for(name, text, token_mode, strip_chars):
     return entry
 
 
-def _matches_to_rows(file_a, file_b, matches, classify=True):
+def _matches_to_rows(file_a, file_b, matches, classify=True, strip_chars="", id_aligner=None):
     rows = []
     for score, text_a, text_b, start_a, end_a, start_b, end_b in matches:
+        identity_pct, syl_a, syl_b, _ = syllable_identity(
+            text_a, text_b, strip_chars=strip_chars, aligner=id_aligner)
         if classify:
             is_stock, phrase_type = classify_match_row(text_a, text_b)
             # "mantra" is reported as its own flag, mutually exclusive with
@@ -785,6 +836,9 @@ def _matches_to_rows(file_a, file_b, matches, classify=True):
             "stock_phrase": is_stock and not is_mantra,
             "mantra": is_mantra,
             "stock_phrase_type": "" if is_mantra else (phrase_type or ""),
+            "identity_pct": identity_pct,
+            "syl_a": syl_a,
+            "syl_b": syl_b,
         })
     return rows
 
@@ -837,8 +891,14 @@ def _compare_pair(pair):
             prep_b=prep_b,
         )
 
+    id_aligner = _WORKER_STATE.get("id_aligner")
+    if id_aligner is None:
+        id_aligner = _WORKER_STATE["id_aligner"] = identity_aligner(
+            cfg["match_score"], cfg["mismatch_score"],
+            cfg["open_gap_score"], cfg["extend_gap_score"])
     return _matches_to_rows(file_a, file_b, matches,
-                            classify=cfg.get("stock_phrase_detection", True))
+                            classify=cfg.get("stock_phrase_detection", True),
+                            strip_chars=cfg["strip_chars"], id_aligner=id_aligner)
 
 
 def _windowed_pair_results(pool, pairs, window):
@@ -1075,6 +1135,11 @@ def main():
         done, csv_size = load_done_pairs(done_log)
         if csv_size is None or not os.path.exists(output_path):
             raise ValueError(f"--resume: no usable done log {done_log} / output {output_path}")
+        with open(output_path, newline="", encoding="utf-8") as f:
+            header = next(csv.reader(f), [])
+        if header != RESULT_COLUMNS:
+            raise ValueError(f"--resume: {output_path} has other columns than this version writes "
+                             f"({len(header)} vs {len(RESULT_COLUMNS)}); start a new output")
         if os.path.getsize(output_path) > csv_size:
             # rows of pairs that were in flight when the run stopped
             print(f"Resuming: truncating {output_path} to {csv_size} bytes (unlogged tail).")

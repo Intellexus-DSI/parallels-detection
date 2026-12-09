@@ -11,8 +11,9 @@ from merge_matches import canon, merge_pair, split_edges, summarize, union_len  
 SCRIPT = Path(__file__).resolve().parents[1] / "corpus_run" / "merge_matches.py"
 
 
-def piece(sa, ea, sb, eb, layer="semantic", sim=0.8):
-    return {"sa": sa, "ea": ea, "sb": sb, "eb": eb, "layer": layer, "sim": sim, "row": 0, "src": 0}
+def piece(sa, ea, sb, eb, layer="semantic", sim=0.8, pct="", syl=0):
+    return {"sa": sa, "ea": ea, "sb": sb, "eb": eb, "layer": layer, "sim": sim, "row": 0, "src": 0,
+            "pct": pct, "syl": syl}
 
 
 def test_consecutive_pieces_in_both_texts_join():
@@ -64,9 +65,10 @@ def test_cli_joins_layers_and_drops_hidden_only(tmp_path):
     seq = tmp_path / "seq.csv"
     with open(seq, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["file_a", "file_b", "score", "start_a", "end_a", "start_b", "end_b", "stock_phrase", "mantra"])
-        w.writerow(["D1.txt", "D0007b.txt", 30, 102, 200, 103, 205, "False", "False"])
-        w.writerow(["D1.txt", "D0007b.txt", 12, 5000, 5100, 5000, 5100, "True", "False"])   # hidden only
+        w.writerow(["file_a", "file_b", "score", "start_a", "end_a", "start_b", "end_b", "stock_phrase", "mantra",
+                    "identity_pct", "syl_a", "syl_b"])
+        w.writerow(["D1.txt", "D0007b.txt", 30, 102, 200, 103, 205, "False", "False", 93.8, 31, 32])
+        w.writerow(["D1.txt", "D0007b.txt", 12, 5000, 5100, 5000, 5100, "True", "False", 100.0, 12, 12])  # hidden only
     split = tmp_path / "split.json"
     split.write_text(json.dumps({"split_ids": {"D7b": "D0007b.txt"}}))
     out, mem = tmp_path / "merged.csv", tmp_path / "members.csv"
@@ -77,6 +79,7 @@ def test_cli_joins_layers_and_drops_hidden_only(tmp_path):
     r = rows[0]
     assert (r["file_id_a"], r["file_id_b"]) == ("D1", "D7b")
     assert (r["start_a"], r["end_a"], r["n_pieces"], r["layers"]) == ("0", "300", "3", "semantic,surface")
+    assert (r["max_similarity_pct"], r["mean_similarity_pct"], r["surface_identity_pct"]) == ("90.0", "85.0", "93.8")
     members = list(csv.DictReader(open(mem)))
     assert len(members) == 4 and sum(m["merged_id"] == "" for m in members) == 1
 
@@ -97,3 +100,14 @@ def test_hidden_bridge_inside_stays():
     keep, edge = split_edges(merge_pair(g)[0])
     assert len(keep) == 3 and not edge
     assert summarize(keep)["max_surface_score"] == ""     # hidden scores are not surface scores
+    assert summarize(keep)["surface_identity_pct"] == ""
+
+
+def test_percent_scores():
+    g = [piece(0, 100, 0, 100, sim=0.8), piece(102, 200, 102, 200, sim=0.9),
+         piece(205, 300, 205, 300, "surface", 40.0, pct=100.0, syl=30),
+         piece(305, 400, 305, 400, "surface", 12.0, pct=50.0, syl=10),
+         piece(405, 500, 405, 500, "hidden", 20.0, pct=0.0, syl=100)]   # hidden: not counted
+    s = summarize(g)
+    assert (s["max_similarity_pct"], s["mean_similarity_pct"]) == (90.0, 85.0)
+    assert s["surface_identity_pct"] == 87.5                    # (100*30 + 50*10) / 40

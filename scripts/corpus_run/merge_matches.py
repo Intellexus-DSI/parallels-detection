@@ -19,7 +19,7 @@ parallel made only of hidden pieces is not output.
 Inputs (any combination; positions are char offsets in the corpus files):
   --semantic rows.csv      corpus_zone_driver merge output (file_id_a/b, start_a ... end_b, similarity)
   --surface  seq.csv       sequence-matching output (file_a/b = "<id>.txt", start_a ... end_b,
-                           score, stock_phrase, mantra)
+                           score, stock_phrase, mantra; identity_pct, syl_a, syl_b if present)
   --split-mapping JSON     split_mapping.json of the corpus run: surface file names of split
                            texts ("D0007b.txt") -> the ids the semantic layer uses ("D7b")
 
@@ -28,7 +28,11 @@ Outputs:
                            per side (over the visible pieces), n_pieces, n_semantic,
                            n_surface, n_hidden (bridging hidden pieces), layers,
                            matched_share_a/b (share of the span covered by visible pieces),
-                           max_similarity, mean_similarity (semantic), max_surface_score
+                           max_similarity, mean_similarity (semantic), max_surface_score,
+                           then the same as percentages: max_similarity_pct,
+                           mean_similarity_pct (similarity * 100), surface_identity_pct
+                           (identity % of the surface pieces, weighted by syllables; needs the
+                           identity_pct / syl_a / syl_b columns of add_identity_pct.py)
   --members members.csv    one row per input piece: merged_id, layer (semantic | surface |
                            hidden), input (0-based index of its input file: the --semantic
                            files first, then the --surface files, in command-line order),
@@ -51,7 +55,7 @@ from collections import defaultdict
 
 csv.field_size_limit(10 ** 9)
 
-PIECE_FIELDS = ["layer", "src", "row", "fa", "fb", "sa", "ea", "sb", "eb", "sim"]
+PIECE_FIELDS = ["layer", "src", "row", "fa", "fb", "sa", "ea", "sb", "eb", "sim", "pct", "syl"]
 
 
 def canon(fa, fb, sa, ea, sb, eb):
@@ -146,12 +150,27 @@ def summarize(pieces):
         "max_similarity": round(max(sem), 4) if sem else "",
         "mean_similarity": round(sum(sem) / len(sem), 4) if sem else "",
         "max_surface_score": round(max(surf), 2) if surf else "",
+        # the same scores as percentages (Tib team, 2026-12-08): semantic = similarity * 100;
+        # surface = identity % of the surface pieces, weighted by their length in syllables
+        "max_similarity_pct": round(100 * max(sem), 1) if sem else "",
+        "mean_similarity_pct": round(100 * sum(sem) / len(sem), 1) if sem else "",
+        "surface_identity_pct": surface_identity(pieces),
     }
+
+
+def surface_identity(pieces):
+    """Syllable-weighted identity % of the visible surface pieces ("" without identity_pct input)."""
+    surf = [p for p in pieces if p["layer"] == "surface" and p.get("pct") not in (None, "")]
+    total = sum(p["syl"] for p in surf)
+    if not total:
+        return ""
+    return round(sum(p["pct"] * p["syl"] for p in surf) / total, 1)
 
 
 MERGED_FIELDS = ["merged_id", "file_id_a", "file_id_b", "start_a", "end_a", "len_a", "start_b", "end_b",
                  "len_b", "n_pieces", "n_semantic", "n_surface", "n_hidden", "layers", "matched_share_a",
-                 "matched_share_b", "max_similarity", "mean_similarity", "max_surface_score"]
+                 "matched_share_b", "max_similarity", "mean_similarity", "max_surface_score",
+                 "max_similarity_pct", "mean_similarity_pct", "surface_identity_pct"]
 MEMBER_FIELDS = ["merged_id", "layer", "input", "row", "file_id_a", "file_id_b", "start_a", "end_a", "start_b", "end_b"]
 
 
@@ -170,7 +189,7 @@ def read_semantic(path):
                 continue
             fa, fb, sa, ea, sb, eb = canon(r["file_id_a"], r["file_id_b"], *sp)
             yield {"layer": "semantic", "row": i, "fa": fa, "fb": fb, "sa": sa, "ea": ea, "sb": sb, "eb": eb,
-                   "sim": float(r.get("similarity") or 0)}
+                   "sim": float(r.get("similarity") or 0), "pct": "", "syl": 0}
 
 
 def read_surface(path, rename):
@@ -184,7 +203,10 @@ def read_surface(path, rename):
             hidden = str(r.get("stock_phrase", "")).lower() == "true" or str(r.get("mantra", "")).lower() == "true"
             fa, fb, sa, ea, sb, eb = canon(fid(r["file_a"]), fid(r["file_b"]), *sp)
             yield {"layer": "hidden" if hidden else "surface", "row": i, "fa": fa, "fb": fb,
-                   "sa": sa, "ea": ea, "sb": sb, "eb": eb, "sim": float(r.get("score") or 0)}
+                   "sa": sa, "ea": ea, "sb": sb, "eb": eb, "sim": float(r.get("score") or 0),
+                   # identity_pct / syl_a / syl_b: add_identity_pct.py (absent in older surface CSVs)
+                   "pct": float(r["identity_pct"]) if r.get("identity_pct") else "",
+                   "syl": (_int(r.get("syl_a")) or 0) + (_int(r.get("syl_b")) or 0)}
 
 
 def load_rename(path):
@@ -248,6 +270,8 @@ def main():
                     for c in ("src", "row", "sa", "ea", "sb", "eb"):
                         p[c] = int(p[c])
                     p["sim"] = float(p["sim"])
+                    p["pct"] = float(p["pct"]) if p["pct"] else ""
+                    p["syl"] = int(p["syl"])
                     pairs[(p["fa"], p["fb"])].append(p)
             for (fa, fb) in sorted(pairs):
                 for group in merge_pair(pairs[(fa, fb)], args.max_gap, args.back_tol):
