@@ -37,6 +37,7 @@ import matcher_units  # noqa: E402
 from normalise import norm_for_match  # noqa: E402
 from convert_shanshan import clean, XREF  # noqa: E402
 from gretil_kv_akvy import unjoin  # noqa: E402
+from akbh_karikas import karika_of_line  # noqa: E402
 
 ROOT = out("skt_v4_rerun_2026-12-01", "shanshan")
 RAW = data("shanshan_texts_2026-10-20", "raw")
@@ -237,6 +238,9 @@ def blocks_akbh(lines):
     if rec:
         recs.append(rec)
     kar = "0"
+    # bhāṣya prose: the kārikā whose span holds it ("on k. 3.100"), from its first piece on;
+    # the e-text numbers a kārikā only after its last piece (akbh_karikas.py, 9 Dec. 2026)
+    span_of = karika_of_line()
     for loc, text, n in recs:
         text = XREF.sub(" ", text)
         m = re.search(r"//\s*vakk_([\d.]+)\s*//", text)
@@ -245,7 +249,8 @@ def blocks_akbh(lines):
             B.add("v", [(n, loc, clean(dandas(text[:m.start()])))], kar, new_para=True,
                   vref=kar, root=True)
         else:
-            B.add("p", [(n, loc, clean(dandas(text)))], f"after k. {kar}")
+            on = span_of(n)
+            B.add("p", [(n, loc, clean(dandas(text)))], on or f"after k. {kar}")
     return B.b
 
 

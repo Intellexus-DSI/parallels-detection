@@ -33,6 +33,8 @@ import re
 import sys
 from collections import defaultdict
 
+from rapidfuzz import fuzz
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from normalise import norm_for_match  # noqa: E402
 from paths import data  # noqa: E402
@@ -107,10 +109,144 @@ def resandhi(sutra):
     return s.replace("-", "")
 
 
+# ------------------------------------------------------------------ clauses
+# Shanshan, 5 Dec 2026: the grammatical wording must be a whole sentence ("kiṃ vaktavyam etat?
+# na hi. katham anucyamānam gaṃsyate?", not "vaktavyam etat na hi katham ..."). The aligned
+# span is only where the two texts agree, so it starts and ends anywhere in a sentence.
+CLAUSE_END = re.compile(r"[|।॥.;?!:,]+$")          # a word ending a clause / sentence
+EDGE_STOP = {"na", "hi", "hy", "ca", "tu", "vā", "iti", "eva", "api", "atha", "tat"}
+MAX_CLAUSE = 60                                    # longer: keep the matched words only
+
+
+def exact_ends(ta, tb):
+    """Trim the ends of an aligned pair of syllable runs ta / tb (sw's best local alignment)
+    back to two exactly equal syllables in a row on each end: sw can run on over a
+    mismatch and a gap to pick up one more equal syllable ('gaṃsyate | yu kti ta ka' vs
+    'gaṃsyate | lau ki ka'). -> (i0, i1, k0, k1) inside ta / tb, or None."""
+    n, m = len(ta), len(tb)
+
+    def score(x, y):                 # sw's scoring: exact 2, fuzzy 1, else -1
+        if x == y:
+            return 2.0
+        if abs(len(x) - len(y)) <= 4 and fuzz.ratio(x, y) >= 75:
+            return 1.0
+        return -1.0
+    S = [[score(x, y) for y in tb] for x in ta]
+    H = [[0.0] * (m + 1) for _ in range(n + 1)]
+    best, bi, bj = 0.0, 0, 0
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            v = max(0.0, H[i - 1][j - 1] + S[i - 1][j - 1], H[i - 1][j] - 1.0, H[i][j - 1] - 1.0)
+            H[i][j] = v
+            if v > best:
+                best, bi, bj = v, i, j
+    pairs, i, j = [], bi, bj
+    while i > 0 and j > 0 and H[i][j] > 0:
+        s = S[i - 1][j - 1]
+        if H[i][j] == H[i - 1][j - 1] + s:
+            if s == 2.0:
+                pairs.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif H[i][j] == H[i - 1][j] - 1.0:
+            i -= 1
+        else:
+            j -= 1
+    pairs.reverse()
+    runs = [p for p, q in zip(pairs, pairs[1:]) if q == (p[0] + 1, p[1] + 1)]
+    if not runs:
+        return None
+    first = runs[0]
+    last = next(q for p, q in reversed(list(zip(pairs, pairs[1:])))
+                if q == (p[0] + 1, p[1] + 1))
+    return first[0], last[0] + 1, first[1], last[1] + 1
+
+
+def word_syllables(tok_of):
+    """word index -> (first syllable, syllable count)."""
+    out = {}
+    for k, w in enumerate(tok_of):
+        f, c = out.get(w, (k, 0))
+        out[w] = (f, c + 1)
+    return out
+
+
+def matched_words(s0, s1, tok_of, wsyl):
+    """Words of the syllable span [s0, s1), without edge words of which less than half lies
+    in the span ('prāpnoti' when only its 'ti' is aligned): -> word range [w0, w1)."""
+    w0, w1 = tok_of[s0], tok_of[s1 - 1] + 1
+
+    def inside(w):
+        f, c = wsyl.get(w, (0, 0))
+        return sum(1 for k in range(f, f + c) if s0 <= k < s1) / max(1, c)
+    while w1 - w0 > 1 and inside(w0) < 0.5:
+        w0 += 1
+    while w1 - w0 > 1 and inside(w1 - 1) < 0.5:
+        w1 -= 1
+    return w0, w1
+
+
+def trim_edges(w0, w1, words):
+    """... and without edge particles (na, hi, ca ...), to find the clause it sits in."""
+    key = lambda w: CLAUSE_END.sub("", words[w]).lower()     # noqa: E731
+    while w1 - w0 > 1 and key(w0) in EDGE_STOP:
+        w0 += 1
+    while w1 - w0 > 1 and key(w1 - 1) in EDGE_STOP:
+        w1 -= 1
+    return w0, w1
+
+
+def clause(s, w0, w1):
+    """The whole clause(s) holding words [w0, w1) of section s: out to the nearest unit end
+    (Mahābhāṣya / Kāśikā units) or clause punctuation (| , ; . ? ...) on each side. A sūtra or
+    vārttika is one clause. -> (c0, c1), or (w0, w1) when the clause runs over MAX_CLAUSE words."""
+    toks, ends = s["toks"], s["ends"]
+    if s["text"] in ("A", "V"):
+        return 0, len(toks)
+    c0 = w0
+    while c0 > 0 and c0 - 1 not in ends and not CLAUSE_END.search(toks[c0 - 1]):
+        c0 -= 1
+    c1 = w1
+    while c1 < len(toks) and c1 - 1 not in ends and not CLAUSE_END.search(toks[c1 - 1]):
+        c1 += 1
+    while c0 < w0 and not CLAUSE_END.sub("", toks[c0]):          # bare "|" opening it
+        c0 += 1
+    if c1 - c0 > MAX_CLAUSE:
+        return w0, w1
+    return c0, c1
+
+
+def sentence_cut(t0, t1, toks, whole):
+    """Abhidharma words [t0, t1) of a match, toks = [(word, unit)]: a match that takes in a
+    single word of the preceding or following sentence (segmentation unit) that agrees only
+    in part - 'bhavanti' of '… pañca tyāgakāraṇāni bhavanti | kiṃ punaḥ kāraṇam ebhiḥ …'
+    matched against the Mahābhāṣya's '… na prāpnuvanti kim punaḥ kāraṇam …' (Shanshan Jia,
+    8 Dec. 2026), or 'bhavanti | kiṃ punaḥ kāraṇam' against '… paryāyeṇa bhavanti kim punaḥ
+    kāraṇam' (M on 1.4.2): a short word ending one sentence does not carry a match into the
+    next. A word of >= 4 syllables matched whole stays: 'idam ayuktaṃ vartate |
+    kimatrāyuktam' is the Mahābhāṣya's two-sentence formula 'idam ayuktam vartate kim atra
+    ayuktam'. whole(w) -> word w has >= 4 syllables, all but one in the exact alignment (its
+    last syllable can hold the next word's first consonant: 'ktam|ya' vs 'ktam|ba').
+    -> (words to drop at the start, at the end), or None."""
+    units = [toks[w][1] for w in range(t0, t1)]
+    if len(units) < 3 or units[0] == units[-1]:
+        return None
+    d0 = int(units[0] != units[1] and not whole(t0))
+    d1 = int(units[-1] != units[-2] and not whole(t1 - 1))
+    if t1 - t0 - d0 - d1 < 2 or not (d0 or d1):
+        return None
+    return d0, d1
+
+
+def show(words):
+    """Display form: no daṇḍa / comma / semicolon / colon at the end."""
+    t = " ".join(words).strip()
+    return re.sub(r"\s*[|।॥,;:]+$", "", t)
+
+
 # ------------------------------------------------------------------ grammatical sections
-def sec(text_id, sutra, raw, match=None, lines="", extra=""):
+def sec(text_id, sutra, raw, match=None, lines="", extra="", ends=()):
     return dict(text=text_id, sutra=sutra, raw=raw, toks=tokenise(match or raw),
-                lines=lines, extra=extra)
+                lines=lines, extra=extra, ends=set(ends))
 
 
 def load_A():
@@ -142,13 +278,15 @@ def load_units(text_id, key):
     for u in meta:
         r = u["ref"] or "intro"
         if cur is None or cur["sutra"] != r:
-            cur = dict(sutra=r, parts=[], lines=[])
+            cur = dict(sutra=r, parts=[], lines=[], ends=[], n=0)
             out.append(cur)
         cur["parts"].append(u["text"])
         cur["lines"].append(int(u["line"]))
+        cur["n"] += len(tokenise(u["text"]))
+        cur["ends"].append(cur["n"] - 1)               # last word of each v4 unit
     return [sec(text_id, c["sutra"], " ".join(c["parts"]),
                 lines=(str(min(c["lines"])) if min(c["lines"]) == max(c["lines"])
-                       else f"{min(c['lines'])}-{max(c['lines'])}"))
+                       else f"{min(c['lines'])}-{max(c['lines'])}"), ends=c["ends"])
             for c in out]
 
 
@@ -156,6 +294,9 @@ def clean_commentary(t):
     t = re.sub(r"⟦[^|⟧]*\|[^|⟧]*\|([^⟧]*)⟧", r"\1", t)       # ⟦ID|grade|reading⟧ -> reading
     t = re.sub(r"\[\[[^\]]*\]\]", " ", t)                    # [[5.4.106]] cross-refs
     t = t.replace("<<", "").replace(">>", "").replace("`", "")
+    # 'veditavyamiti|kāraka': a daṇḍa ends a word (not in references such as '(vyā|pa|64)')
+    t = " ".join(w if w.startswith("(") else re.sub(r"(?<=[^|])\|(?=[^\s|)\d])", "| ", w)
+                 for w in t.split())
     return re.sub(r"\s+", " ", t).strip()
 
 
@@ -178,6 +319,7 @@ def load_grammar():
         + load_by_sutra("N", "Nyasa_by_Sutra.txt") + load_by_sutra("P", "Padamanjari_by_Sutra.txt")
     for s in secs:
         s["syl"], s["tok_of"] = syllabify(s["toks"])
+        s["wsyl"] = word_syllables(s["tok_of"])
     return secs
 
 
@@ -214,6 +356,7 @@ def abhi_stream(fid):
 
 def search(fid, secs, idx):
     meta, syl, unit_of, tok_of, toks = abhi_stream(fid)
+    a_wsyl, a_words = word_syllables(tok_of), [w for w, _ in toks]
     hits_by_sec = defaultdict(list)
     for k, g in grams(syl):
         for si, j in idx.get(g, ()):
@@ -249,15 +392,44 @@ def search(fid, secs, idx):
             if s["text"] in ("A", "V") and cover < ROOT_COVER and k1 - k0 < ROOT_LONG \
                     and not pratika:
                 continue
-            t0, t1 = tok_of[i0], tok_of[i1 - 1] + 1
-            g0, g1 = s["tok_of"][k0], s["tok_of"][k1 - 1] + 1
+            # displayed wording: alignment ends trimmed to exact syllables, whole words
+            e = exact_ends(syl[i0:i1], s["syl"][k0:k1])
+            e0, e1, f0, f1 = (i0 + e[0], i0 + e[1], k0 + e[2], k0 + e[3]) if e \
+                else (i0, i1, k0, k1)
+            t0, t1 = matched_words(e0, e1, tok_of, a_wsyl)
+            cut = sentence_cut(t0, t1, toks, lambda w: a_wsyl[w][1] >= 4 and sum(
+                e0 <= k < e1 for k in range(a_wsyl[w][0], sum(a_wsyl[w]))) >= a_wsyl[w][1] - 1)
+            if cut:
+                # one word of the neighbouring Abhidharma sentence ("… tyāgakāraṇāni
+                # bhavanti | kiṃ punaḥ kāraṇam …"): drop it and re-align without it
+                t0n, t1n = t0 + cut[0], t1 - cut[1]
+                b0 = max(e0, a_wsyl.get(t0n, (e0, 0))[0])
+                f_last, c_last = a_wsyl.get(t1n - 1, (e1, 0))
+                b1 = min(e1, f_last + c_last)
+                e = exact_ends(syl[b0:b1], s["syl"][f0:f1])
+                if not e:
+                    continue
+                e0, e1, f0, f1 = b0 + e[0], b0 + e[1], f0 + e[2], f0 + e[3]
+                score = sw(syl[e0:e1], s["syl"][f0:f1])[0]
+                if score < MIN_SW or e1 - e0 < MIN_SYL:
+                    continue
+                i0, i1 = (e0 if cut[0] else i0), (e1 if cut[1] else i1)
+                t0, t1 = matched_words(e0, e1, tok_of, a_wsyl)
+            g0, g1 = matched_words(f0, f1, s["tok_of"], s["wsyl"])
+            c0, c1 = clause(s, *trim_edges(g0, g1, s["toks"]))
+            if cut and cut[0]:                       # the clause starts where the Abhidharma
+                c0 = max(c0, g0)                     # sentence starts (no punctuation in M)
+            if cut and cut[1]:
+                c1 = min(c1, g1)
+            g0, g1 = max(g0, c0), min(g1, c1)        # bold: the matched words in the clause
             out.append(dict(
                 abhi=fid, abhi_syl0=i0, abhi_syl1=i1,
                 abhi_unit0=unit_of[i0], abhi_unit1=unit_of[i1 - 1],
-                abhi_wording=" ".join(w for w, _ in toks[t0:t1]),
+                abhi_wording=show(a_words[t0:t1]),
                 gram=s["text"], sec=si, sutra=s["sutra"], lines=s["lines"], extra=s["extra"],
-                gram_wording=" ".join(s["toks"][g0:g1]),
-                gram_context=" ".join(s["toks"][max(0, g0 - 8):g1 + 8]),
+                gram_wording=show(s["toks"][c0:c1]),
+                gram_match0=g0 - c0, gram_match1=g1 - c0,      # matched words inside it
+                gram_context=" ".join(s["toks"][max(0, c0 - 8):c1 + 8]),
                 gram_cover=round(cover, 2), score=round(score, 1)))
     # one hit per (section, overlapping Abhidharma span): keep the best
     out.sort(key=lambda h: -h["score"])

@@ -9,8 +9,11 @@
 
 Reads the v4 workbook (Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx), the hits of
 grammar_sources.py, and Shanshan's by-sūtra Nyāsa / Padamañjarī e-texts. Writes
-deliverables/Grammar_x_Abhidharma_parallels_v6_2026-12-04.xlsx (v6 = v5 with the Abhidharma
-text always on side A, 4 Dec. 2026):
+deliverables/Grammar_x_Abhidharma_parallels_v8_2026-12-05.xlsx (v6: Abhidharma text always on
+side A; v7: Sources entries split where two phrases were only bridged, 4 Dec. 2026; v8: the
+grammatical wording is the whole clause, matched words in bold, and AKBh refs carry
+Pradhan's page.line, 5 Dec. 2026; v9: AKBh bhāṣya numbered by the kārikā it stands in,
+matches cut at Abhidharma sentence ends, one-word stock matches dropped, 9 Dec. 2026):
 
   About, Summary             as v4, with a "what changed" block
   Sources                    NEW: one entry per Abhidharma passage that shares wording with
@@ -31,18 +34,22 @@ import sys
 from collections import defaultdict
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.properties import Outline
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from grammar_sources import ABHI, EMB, GRAMMAR, RANK, RAW, RUN, clean_commentary  # noqa: E402
+from akbh_karikas import karika_of_line  # noqa: E402
+from grammar_sources import (ABHI, EDGE_STOP, EMB, GRAMMAR, RANK, RAW, RUN,  # noqa: E402
+                             clean_commentary, syllabify)
 from normalise import norm_for_match  # noqa: E402
 
-DATE = "2026-12-03"         # date of the sources search (hits folder)
-VERSION, OUT_DATE = "v6", "2026-12-04"
+DATE = "2026-12-09"         # date of the sources search (hits folder)
+VERSION, OUT_DATE = "v9", "2026-12-09"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
-HITS = os.path.join(RUN, "shanshan", "sources_2026-12-03")
+HITS = os.path.join(RUN, "shanshan", f"sources_{DATE}")
 OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
 
 NAME = dict(GRAMMAR)
@@ -54,7 +61,9 @@ FILL_MAIN, FILL_ABHI = PatternFill("solid", fgColor="EAF2FB"), PatternFill("soli
 SIDE_NAME = {"Text A": "Abhidharma text", "Text B": "Grammatical text"}
 LABEL_COLS = ["Label (S/Q/T/N)", "Worth showing? (yes/no)", "Comment"]
 STRONG, NEW_SYL = 20.0, 6
+JOIN_OVERLAP = 0.5        # hits share >= half of the shorter Abhidharma span -> one entry
 WEAK_ROOT = 16.0          # A / V attributions below this score are shown with "(?)"
+THIN_SYL = 6              # a one-word match (besides particles) needs a word this long
 SUTRA_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 
@@ -163,23 +172,65 @@ def load_abhi():
             for fid, (key, _) in ABHI.items()}
 
 
+def thin(h):
+    """A match on one short word besides particles ('eva parihāraḥ', 'na vaktavyaṃ',
+    'iti ādiśabdena', 'pratyekam'): a stock word, not a source. A single word of >= 6
+    syllables (a compound or term such as 'mayūravyaṃsakādiṣu') still counts."""
+    words = [re.sub(r"[|।॥.,;:?!]", "", w) for w in h["abhi_wording"].split()]
+    content = [w for w in words if w and w.lower() not in EDGE_STOP]
+    return len(content) == 0 or (len(content) == 1 and len(syllabify(content)[0]) < THIN_SYL)
+
+
+KAR, PAGE = None, None      # set in main(): AKBh line -> kārikā, -> Pradhan page.line
+
+
+def akbh_ref(lines, ref, page=True):
+    """AKBh 'Ref' from the file line: the bhāṣya is labelled by the kārikā whose span holds it
+    ('on k. 3.100'; 'ch. 9' in the Pudgalaviniścaya, akbh_karikas.py), no longer by the last numbered kārikā before it ('after
+    k. 3.99': the e-text numbers a kārikā only after its last piece). Kārikā rows keep their
+    number. With page: + Pradhan's page.line."""
+    if lines in (None, ""):
+        return ref
+    l0 = int(str(lines).split("-")[0])
+    ref = ref or ""
+    if ref.startswith("after k.") and KAR(l0):
+        ref = KAR(l0)
+    if page and PAGE.get(l0) and "p. " not in ref:
+        ref = f"{ref}, {PAGE[l0]}" if ref else PAGE[l0]
+    return ref
+
+
 def entries(hits):
-    """Group hits whose Abhidharma spans overlap (same text) into one entry."""
+    """Group hits on the same Abhidharma wording into one entry: two hits join when they
+    share at least half of the shorter span (JOIN_OVERLAP). A mere touch is not enough: a hit
+    running from the end of one phrase into the next would chain two unrelated phrases of
+    one sentence (Shanshan, 4 Dec 2026: 'śilāputrakasya śarīram' vs 'yathāyogaṃ veditavyāḥ')."""
     by = defaultdict(list)
     for h in hits:
         by[h["abhi"]].append(h)
     out = []
     for fid in ABHI:
-        hs = sorted(by[fid], key=lambda h: h["abhi_syl0"])
-        cur, end = [], -1
-        for h in hs:
-            if cur and h["abhi_syl0"] >= end:
-                out.append(cur)
-                cur, end = [], -1
-            cur.append(h)
-            end = max(end, h["abhi_syl1"])
-        if cur:
-            out.append(cur)
+        hs = sorted(by[fid], key=lambda h: (h["abhi_syl0"], h["abhi_syl1"]))
+        parent = list(range(len(hs)))
+
+        def root(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        for i, a in enumerate(hs):
+            for j in range(i + 1, len(hs)):
+                b = hs[j]
+                if b["abhi_syl0"] >= a["abhi_syl1"]:
+                    break
+                ov = min(a["abhi_syl1"], b["abhi_syl1"]) - b["abhi_syl0"]
+                short = min(a["abhi_syl1"] - a["abhi_syl0"], b["abhi_syl1"] - b["abhi_syl0"])
+                if ov >= JOIN_OVERLAP * short:
+                    parent[root(j)] = root(i)
+        groups = defaultdict(list)
+        for i, h in enumerate(hs):
+            groups[root(i)].append(h)
+        out += sorted(groups.values(), key=lambda g: min(h["abhi_syl0"] for h in g))
     return out
 
 
@@ -197,6 +248,43 @@ def main_hits(group):
             main.append(h)
             covered |= span
     return main
+
+
+PAGE_RE = re.compile(r"^\[(\d+)\|(\d+)")
+
+
+def pradhan_pages():
+    """AKBh file line -> 'p. 138.10': the GRETIL e-text heads each block with Pradhan's
+    [page|line]; a unit's line is the line of its block's marker (or just below it)."""
+    out, cur = {}, ""
+    for k, line in enumerate(open(os.path.join(RAW, "..", "AKBh_kosabhashya.txt"),
+                                  encoding="utf-8"), 1):
+        m = PAGE_RE.match(line)
+        if m:
+            cur = f"p. {int(m.group(1))}.{int(m.group(2))}"
+        out[k] = cur
+    return out
+
+
+def bold_words(text, w0, w1):
+    """Grammatical wording with its matched words [w0, w1) in bold."""
+    words = text.split()
+    if not (0 <= w0 < w1 <= len(words)) or (w0 == 0 and w1 == len(words)):
+        return text
+    parts = [" ".join(words[:w0]), " ".join(words[w0:w1]), " ".join(words[w1:])]
+    rt = CellRichText()
+    if parts[0]:
+        rt.append(parts[0] + " ")
+    rt.append(TextBlock(InlineFont(b=True), parts[1]))
+    if parts[2]:
+        rt.append(" " + parts[2])
+    return rt
+
+
+def gram_cell(h):
+    if h.get("gram_match0", "") == "":
+        return h["gram_wording"]
+    return bold_words(h["gram_wording"], int(h["gram_match0"]), int(h["gram_match1"]))
 
 
 def where(h, a_text):
@@ -226,7 +314,12 @@ def sources_sheet(wb, hits, abhi, a_text):
         u0 = min(h["abhi_unit0"] for h in grp)
         u1 = max(h["abhi_unit1"] for h in grp)
         l0, l1 = meta[u0]["line"], meta[u1]["line"]
-        refs = list(dict.fromkeys(meta[u]["ref"] for u in range(u0, u1 + 1) if meta[u]["ref"]))
+        refs = list(dict.fromkeys(
+            akbh_ref(meta[u]["line"], meta[u]["ref"], page=False) if fid == "AKBh"
+            else meta[u]["ref"] for u in range(u0, u1 + 1) if meta[u]["ref"]))
+        ref = " – ".join(refs[:3])
+        if fid == "AKBh" and PAGE.get(int(l0)):
+            ref = f"{ref}, {PAGE[int(l0)]}" if ref else PAGE[int(l0)]
         main = main_hits(grp)
         rest = sorted([h for h in grp if h not in main],
                       key=lambda h: (RANK[h["gram"]], sutra_key(h["sutra"]), -h["score"]))
@@ -235,16 +328,16 @@ def sources_sheet(wb, hits, abhi, a_text):
         for k, h in enumerate(main):
             first = k == 0
             put(ws, n, [e, "main", ABHI[fid][1], l0 if l0 == l1 else f"{l0}-{l1}",
-                        " – ".join(refs[:3]), h["abhi_wording"], passage if first else "",
+                        ref, h["abhi_wording"], passage if first else "",
                         NAME[h["gram"]], where(h, a_text), a_text.get(h["sutra"], ""),
-                        h["lines"], h["gram_wording"], h["gram_context"], h["score"]]
+                        h["lines"], gram_cell(h), h["gram_context"], h["score"]]
                 + ["", "", ""], fills=[(c, FILL_ABHI) for c in range(3, 8)]
                 + [(c, FILL_MAIN) for c in range(8, 15)])
             n += 1
         for h in rest:
             put(ws, n, [e, "also in", "", "", "", h["abhi_wording"], "", NAME[h["gram"]],
                         where(h, a_text), a_text.get(h["sutra"], ""), h["lines"],
-                        h["gram_wording"], h["gram_context"], h["score"]], sub=True)
+                        gram_cell(h), h["gram_context"], h["score"]], sub=True)
             n += 1
     add_validation(ws, len(hdr) + 3, n - 1)
     ws.auto_filter.ref = f"A1:{col(len(hdr) + 3)}{n - 1}"
@@ -289,6 +382,8 @@ def copy_sheet(wb, src, drop_labels=False):
         r = list(r)
         for t, rf, tx in sides:
             r[rf] = fix_ref(r[t], r[rf], r[tx])
+            if r[t] == ABHI["AKBh"][1] and header[rf - 1] == "Lines":
+                r[rf] = akbh_ref(r[rf - 1], r[rf])
         if r[ta] not in ABHI_NAMES:
             if r[tb] not in ABHI_NAMES:
                 raise ValueError(f"{src.title}: no Abhidharma side in {r}")
@@ -317,10 +412,12 @@ def semantic_pairs_sheet(wb, src):
     groups = defaultdict(list)
     for r in rows[1:]:
         if r[ta] in ABHI_NAMES:
-            ab = (r[ta], r[la], r[ra], r[ka], r[xa])
+            ab = (r[ta], r[la], akbh_ref(r[la], r[ra]) if r[ta] == ABHI["AKBh"][1] else r[ra],
+                  r[ka], r[xa])
             gr = (r[tb], r[lb], fix_ref(r[tb], r[rb], r[xb]), r[kb], r[xb])
         else:
-            ab = (r[tb], r[lb], r[rb], r[kb], r[xb])
+            ab = (r[tb], r[lb], akbh_ref(r[lb], r[rb]) if r[tb] == ABHI["AKBh"][1] else r[rb],
+                  r[kb], r[xb])
             gr = (r[ta], r[la], fix_ref(r[ta], r[ra], r[xa]), r[ka], r[xa])
         groups[ab].append((gr, r[sim], r[H.index("Tier")]))
     order = sorted(groups, key=lambda ab: (list(ABHI_NAMES).index(ab[0]),
@@ -349,16 +446,57 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v9, 9 Dec 2026)",
+     "Following Shanshan Jia's notes of 5 and 8 Dec. 2026. (1) Abhidharmakośabhāṣya, 'Ref': "
+     "the bhāṣya is now numbered by the kārikā it belongs to, 'on k. 3.100', from the first "
+     "piece of that kārikā up to the first piece of the next. The GRETIL e-text numbers a "
+     "kārikā only after its last piece, and 518 of its 598 kārikās are given in pieces with "
+     "bhāṣya in between (3.100ab 'saṃvartanyaḥ punas tisro…' on p. 189.1, 3.100cd on p. "
+     "190.11), so up to v8 the bhāṣya inside a kārikā was labelled 'after' the previous one "
+     "(v5 entry 8, p. 138.8: 'after k. 3.27', now 'on k. 3.28'; entry 10, p. 189.15: 'after "
+     "k. 3.99', now 'on k. 3.100'). Where each kārikā starts was found with GRETIL's "
+     "Abhidharmakośa (kārikā text). This applies to every sheet; kārikā rows keep their "
+     "number. (2) 'Sources': a match no longer takes in a word of the neighbouring "
+     "Abhidharma sentence that agrees only in part or is short ('bhavanti | kiṃ punaḥ "
+     "kāraṇam', v5 entry 13), and the grammatical wording then starts (or ends) where the "
+     "Abhidharma sentence does. Without such a word, some matches are only a stock phrase "
+     "('kiṃ punaḥ kāraṇam', v5 entry 13; 'eṣa prasaṅgo na bhavati', v5 entry 3) and, like "
+     "other stock phrases (score < 20), no longer make an entry of their own. A long word "
+     "matched whole still counts ('idam ayuktaṃ vartate | kim atrāyuktam'). (3) 'Sources': a match that shares only one short word "
+     "besides particles ('eva parihāraḥ', 'na vaktavyaṃ', 'iti ādiśabdena', 'pratyekam') is "
+     "dropped; a single long word (a compound such as 'mayūravyaṃsakādiṣu') still counts. "
+     "Entry numbers differ from v8."),
+    ("What changed (v8, 5 Dec 2026)",
+     "'Sources', column 'Grammatical wording': the whole sentence or clause in which the "
+     "wording is found, with the words that match the Abhidharma text in bold. Up to v7 the "
+     "column held only the matching stretch, which began and ended wherever the two texts "
+     "stopped agreeing, often inside a sentence ('vaktavyam etat na hi katham anucyamānam "
+     "gaṃsyate' without 'kim'). A sentence ends at a daṇḍa, comma, semicolon, full stop or "
+     "question mark, and in the Mahābhāṣya and Kāśikā also at the end of a segmentation unit. "
+     "Edge words that match only by a syllable or two are left out ('prāpnoti na eṣaḥ doṣaḥ' "
+     "→ 'na eṣaḥ doṣaḥ'), also in 'Abhidharma wording'. "
+     "'Ref' of the Abhidharmakośabhāṣya now also gives Pradhan's page.line. The kārikā "
+     "numbers follow the kārikā markers of the GRETIL e-text: 'after k. 3.27' is the bhāṣya "
+     "between kārikā 3.27 (p. 134) and kārikā 3.28 (p. 141). The other sheets are as in v7."),
+    ("What changed (v7, 4 Dec 2026)",
+     "'Sources': an entry now holds only matches on the same wording. Two phrases of one "
+     "sentence that match different grammatical passages are separate entries; in v5/v6 a "
+     "match bridging the end of one phrase and the start of the next could join them (e.g. "
+     "'śilāputrakasya śarīram' and 'yathāyogaṃ veditavyāḥ', or A 3.3.131 and A 3.3.132), "
+     "so the entry numbers differ from v5/v6. As before, a phrase whose matches are all short "
+     "(score < 20, no Aṣṭādhyāyī or Vārttika) is not an entry of its own: 38 'also in' rows "
+     "of v5/v6, mostly stock phrases such as 'yathāyogaṃ veditavyāḥ' or 'etat siddhaṃ "
+     "bhavati', were there only through such a bridging match. The other sheets are as in v6."),
     ("What changed (v6, 4 Dec 2026)",
-     "Every sheet now has the Abhidharma text on the left (columns 'Abhidharma text') and the "
+     "Every sheet has the Abhidharma text on the left (columns 'Abhidharma text') and the "
      "grammatical text on the right ('Grammatical text'); v4 and v5 put whichever text came "
      "first in the run on the left, so the sides were mixed in 'Shared wording' and 'Short "
-     "overlaps'. Nothing else changed."),
+     "overlaps'."),
     ("Where to comment",
      "Sources, Semantic rows, Shared vocabulary and Semantic pairs (columns Label / Worth "
      "showing? / Comment). 'Shared wording' and 'Short overlaps' are reference lists without "
      "label columns: everything in 'Shared wording' is in 'Sources' too, grouped by source, "
-     "apart from 18 short stock phrases."),
+     "apart from short stock phrases."),
     ("", ""),
     ("What changed (v5, 3 Dec 2026)",
      "Following Shanshan Jia's notes of 2 Dec. 2026 on the v4 file:"),
@@ -390,12 +528,13 @@ ABOUT_NEW = [
 
 
 def main():
-    global LOC
+    global LOC, KAR, PAGE
     ap = argparse.ArgumentParser()
     ap.add_argument("--hits", default=HITS)
     ap.add_argument("--out", default=OUT)
     a = ap.parse_args()
     LOC = {"Nyāsa": Locator("Nyasa_by_Sutra.txt"), "Padamañjarī": Locator("Padamanjari_by_Sutra.txt")}
+    KAR, PAGE = karika_of_line(), pradhan_pages()
     secs = json.load(open(os.path.join(a.hits, "grammar_sections.json")))
     a_text = {s["sutra"]: s["raw"] for s in secs if s["text"] == "A"}
     hits = []
@@ -404,6 +543,9 @@ def main():
             r[k] = int(r[k])
         r["score"] = float(r["score"])
         hits.append(r)
+    n_all = len(hits)
+    hits = [h for h in hits if not thin(h)]
+    print(f"[hits] {n_all}, {n_all - len(hits)} one-word stock matches dropped")
     src = load_workbook(SRC)
     wb = Workbook()
     wb.remove(wb.active)
@@ -421,7 +563,7 @@ def main():
         for c in row:
             c.alignment = WRAP
     about["A1"].font = Font(bold=True, size=13)
-    for cell in ("A3", "A4", "A6"):
+    for cell in ("A3", "A4", "A5", "A6", "A7", "A9"):
         about[cell].font = BOLD
     copy_sheet(wb, src["Summary"])
     kept = sources_sheet(wb, hits, load_abhi(), a_text)
