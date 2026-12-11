@@ -227,7 +227,7 @@ built from the October data); both are superseded by the December run.
 | Path | Texts | Code |
 |---|---|---|
 | `harunaga_texts_2026-11-10/` | Jñānaśrīmitra × Ratnākaraśānti (Harunaga) | `sanskrit/run_jr.py` |
-| `skt_v4_rerun_2026-12-01/` | siddhi (Yadi) and grammar + Abhidharma (Shanshan), v4 segmentation | `sanskrit/run_v4.py` |
+| `skt_v4_rerun_2026-12-01/` | siddhi (Yadi) and grammar + Abhidharma (Shanshan), v4 segmentation | `sanskrit/pipeline.py` (was `run_v4.py`) |
 | `shanshan_texts_2026-10-20/`, `skt_texts_2026-10-29/` | the same texts, raw inputs + the October runs | raw texts in `raw/` |
 | `skt_segmentation/{data,out}` | GRETIL texts and outputs of the September runs (KV × AKVy, pramāṇa corpus) | `sanskrit/` older drivers |
 | `kv_akvy_parallels/`, `kir_np_parallels/`, `sutra_3.4.21/` | September pair runs and the sūtra 3.4.21 stack | `sanskrit/` older drivers |

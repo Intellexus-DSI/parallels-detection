@@ -1,0 +1,37 @@
+# Shanshan Jia's grammatical and Abhidharma texts, all 21 pairs (within grammar, within
+# Abhidharma, across).  The Grammar x Abhidharma sources search (grammar_sources.py,
+# make_sources_xlsx.py) runs on the by-sūtra e-texts in raw/by_sutra_2026-12-02.
+title: "Grammatical and Abhidharma texts"
+raw: shanshan_texts_2026-10-20/raw
+out: skt_unified_2026-12-10/shanshan
+date: "2026-12-10"
+texts:
+  KV:   {key: kv_shj,   file: KV_kasika.txt,          reader: kv,   group: G, title: "Kāśikāvṛtti"}
+  MBh:  {key: mbh_shj,  file: MBh_mahabhashya.txt,    reader: mbh,  group: G, title: "Mahābhāṣya"}
+  Ny:   {key: ny_shj,   file: Ny_nyasa.txt,           reader: ny,   group: G, title: "Nyāsa",
+         one_line: true, infer_refs_from: KV}          # one-line e-text: '§k' sections, sūtra inferred
+  PM:   {key: pm_shj,   file: PM_padamanjari.txt,     reader: pm,   group: G, title: "Padamañjarī",
+         infer_refs_from: KV}
+  AKBh: {key: akbh_shj, file: AKBh_kosabhashya.txt,   reader: akbh, group: A, title: "Abhidharmakośabhāṣya"}
+  AKVy: {key: akvy_shj, file: AKVy_sphutartha.txt,    reader: akvy, group: A, title: "Sphuṭārthā"}
+  TA:   {key: ta_shj,   file: TA_tattvartha_ch1.txt,  reader: ta,   group: A, title: "Tattvārthā ch. 1"}
+match:
+  embed_cache: ["data:skt_v4_rerun_2026-12-01/shanshan/match/emb"]
+workbook:
+  # what is known to be earlier than what (S. Jia, 2 Dec 2026: Mahābhāṣya < Kāśikā < Nyāsa <
+  # Padamañjarī; a commentary after its root text).  Texts in no common chain are not ordered.
+  chronology: [[MBh, KV, Ny, PM], [AKBh, AKVy], [AKBh, TA]]
+  pair_sim: 0.80
+  pair_sim_low: 0.80
+  mutual_low: 0.72
+  books:
+    - {file: Grammar_parallels, title: "Grammatical texts: parallels", groups: [G, G],
+       short_overlaps: false}                      # ~94k short overlaps (Goody 2026-12-01)
+    - {file: Abhidharma_parallels, title: "Abhidharma texts: parallels", groups: [A, A]}
+    - {file: Grammar_x_Abhidharma_parallels, title: "Grammatical × Abhidharma texts: parallels",
+       groups: [G, A]}
+sources:
+  # the Abhidharma texts searched against the six grammatical texts cut by sūtra
+  # (Aṣṭādhyāyī, Vārttika, Mahābhāṣya, Kāśikā, Nyāsa, Padamañjarī), S. Jia 2 Dec 2026
+  sections: "data:shanshan_texts_2026-10-20/raw/by_sutra_2026-12-02"
+  book: Grammar_x_Abhidharma_parallels

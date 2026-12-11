@@ -1,0 +1,30 @@
+# Yadi Qu's eight Vajrayāna siddhi texts (Guhyādi-aṣṭasiddhi), all 28 pairs.
+#   python sanskrit/pipeline.py sanskrit/sets/siddhi.yaml [segment|match|workbook|labels ...]
+# Inputs under $PARALLELS_DATA_ROOT, outputs under $PARALLELS_OUT_ROOT/<out>.
+title: "Guhyādi-aṣṭasiddhi"
+raw: skt_texts_2026-10-29/raw
+out: skt_unified_2026-12-10/siddhi
+date: "2026-12-10"
+version: v5
+reader: lines
+clean: [apparatus, brackets, page_marks, emdash]
+texts:
+  AAK: {key: aak_sid, file: "7 *", title: "Acintyādvayakramopadeśa (Kuddālapāda)"}
+  AS:  {key: as_sid,  file: "4 *", title: "Advayasiddhi (Lakṣmīṅkarā)"}
+  AV:  {key: av_sid,  file: "8 *", title: "Advayavivaraṇa-Prajñopāyaviniścayasiddhi (Padmavajra)", short: "Advayavivaraṇa"}
+  GS:  {key: gs_sid,  file: "1 *", title: "Guhyasiddhi (Padmavajra)"}
+  JS:  {key: js_sid,  file: "3 *", title: "Jñānasiddhi (Indrabhūti)"}
+  PUV: {key: puv_sid, file: "2 *", title: "Prajñopāyaviniścayasiddhi (Anaṅgavajra)"}
+  SS:  {key: ss_sid,  file: "6 *", title: "Sahajasiddhi (Ḍombī Heruka)"}
+  TS:  {key: ts_sid,  file: "5 *", title: "Vyaktabhāvānugatattvasiddhi (Yoginī Cintā)"}
+match:
+  embed_cache: ["data:skt_v4_rerun_2026-12-01/siddhi/match/emb", "out:skt_v5_siddhi_2026-12-10/match/emb"]
+workbook:
+  file: Siddhi_parallels
+  notes:
+    - ["Segmentation", "Following Yadi Qu's note of 10 Dec.: the files are already well punctuated, so rows are the editor's units; citation frames ('punaś ca —', 'uktaṃ ca', 'daśamapaṭale —') now stay with the passage they introduce instead of standing as rows of their own."]
+    - ["Floor", "On the labels of 10 Dec. all 21 shared-wording rows scoring 24 or more were Q, and only 1 of the 18 rows scoring 20-23; so 'Shared wording' now starts at 24 (it was 20). The marks of 10 Dec. are carried over into this file (comment '(10 Dec)'), wherever the row is."]
+labels:
+  returns:
+    - {file: "data:scholar_returns_2026-12-10/Siddhi_parallels_v4_2026-12-01 with note (Yadi 2026-12-10).xlsx",
+       tag: "10 Dec"}

@@ -1,0 +1,15 @@
+# Harunaga Isaacson's Jñānaśrīmitra (J) and Ratnākaraśānti (R) texts.  The v4 segmentation
+# agreed with him (Nov. 2026) is convert_harunaga.py's own defaults; this set runs the
+# unified rules on the same files.
+title: "Jñānaśrīmitra and Ratnākaraśānti"
+raw: harunaga_texts_2026-11-10/raw
+out: skt_unified_2026-12-10/harunaga
+date: "2026-12-10"
+reader: lines
+texts:
+  JSS: {key: j_sakarasiddhi,         file: J_Sa_ka_rasiddhi_IAST.txt,           title: "Sākārasiddhi (Jñānaśrīmitra)"}
+  JSG: {key: j_sakarasamgraha,       file: J_Sa_ka_rasam_graha_IAST.txt,        title: "Sākārasaṃgrahasūtra (Jñānaśrīmitra)", short: "Sākārasaṃgraha"}
+  RPU: {key: r_prajnaparamitopadesa, file: R_Prajn_a_pa_ramitopades_a_IAST.txt, title: "Prajñāpāramitopadeśa (Ratnākaraśānti)"}
+  RMV: {key: r_muktavali,            file: R_Mukta_vali__IAST.txt,              title: "Muktāvalī Hevajrapañjikā (Ratnākaraśānti)", short: "Muktāvalī"}
+match:
+  embed_cache: ["data:harunaga_texts_2026-11-10/jr_run/emb"]

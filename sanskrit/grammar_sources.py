@@ -201,7 +201,10 @@ def clause(s, w0, w1):
     vārttika is one clause. -> (c0, c1), or (w0, w1) when the clause runs over MAX_CLAUSE words."""
     toks, ends = s["toks"], s["ends"]
     if s["text"] in ("A", "V"):
-        return 0, len(toks)
+        c1 = len(toks)
+        while c1 > w1 and not CLAUSE_END.sub("", toks[c1 - 1]):  # bare " ." closing it
+            c1 -= 1
+        return 0, c1
     c0 = w0
     while c0 > 0 and c0 - 1 not in ends and not CLAUSE_END.search(toks[c0 - 1]):
         c0 -= 1
@@ -210,6 +213,8 @@ def clause(s, w0, w1):
         c1 += 1
     while c0 < w0 and not CLAUSE_END.sub("", toks[c0]):          # bare "|" opening it
         c0 += 1
+    while c1 > w1 and not CLAUSE_END.sub("", toks[c1 - 1]):      # bare " ." closing it
+        c1 -= 1
     if c1 - c0 > MAX_CLAUSE:
         return w0, w1
     return c0, c1
@@ -273,7 +278,7 @@ def load_V():
 
 
 def load_units(text_id, key):
-    meta = json.load(open(os.path.join(RUN, "shanshan", "match", "emb", key + "_meta.json")))
+    meta = json.load(open(os.path.join(EMB, key + "_meta.json")))
     out, cur = [], None
     for u in meta:
         r = u["ref"] or "intro"

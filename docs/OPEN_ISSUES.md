@@ -93,10 +93,10 @@ were not sent or forwarded before Goody left, ask the person for the thread.
 - **The post-chain thresholds are Tibetan-calibrated** and not validated on Sanskrit gold.
 - **The older driver `sanskrit_detect.py` still uses the old token/char lexical gates**, not `skt_lex`. These let the same near-quotes through.
 - **In the older drivers, the pair order must be alphabetical** (e.g. AKVy before KV), or the
-  surface channel's authority silently does not apply. `run_jr.py` / `run_v4.py` are not affected.
+  surface channel's authority silently does not apply. `run_jr.py` / `pipeline.py` are not affected.
 - **Some workbook builders read openpyxl's `ws.max_row` inside a row loop**, which makes them
   quadratic (`make_jr_xlsx.py`, `make_seg_xlsx.py`, `make_review_xlsx.py`). That is slow at 100k rows;
-  `make_v4_xlsx.py` shows the fix.
+  `skt_workbook.py` shows the fix.
 - **Four sūtra 3.4.21 pairs cannot be found by any embedding signal** (P015, P018, P024, P025):
   keep them as manual entries in the workbook.
 

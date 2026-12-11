@@ -1,21 +1,22 @@
 #!/usr/bin/env python
-"""Reviewer workbooks for the v4 reruns (2026-12-01), same layout as the J-vs-R
-workbook sent to H. Isaacson on 2026-11-30 (harunaga_texts_2026-11-10/code/make_jr_xlsx.py),
-generalised to any text set:
+"""Reviewer workbook(s) of a Sanskrit text set (pipeline.py stage `workbook`), 2026-12-10.
+One builder for every set: what differs between sets is in the set's YAML (texts, groups,
+books, chronology), every method value is a default of skt_config.py.
 
-    make_v4_xlsx.py siddhi     -> deliverables/Siddhi_parallels_v4_2026-12-01.xlsx
-    make_v4_xlsx.py shanshan   -> deliverables/{Grammar,Abhidharma,Grammar_x_Abhidharma}_parallels_v4_2026-12-01.xlsx
+Sheets: About, Summary, Shared wording (surface score >= floor, default 24), Short overlaps
+(< floor), Repeated wording (wording found in >= 3 places as one entry, the places under it;
+with a chronology the one earliest place heads it), Semantic zones, Semantic rows (aligned
+rows in zones), Shared vocabulary (rows the near-quote gates set apart), Semantic pairs
+(strong single pairs outside every zone) and, with `mutual_low`, Weaker pairs (mutual
+best).  Every labelling sheet has 'Label' (S/Q/T/N: why the pair goes together), 'Worth
+showing?' (yes/no) and a comment, as agreed with the scholars on 10 Nov. 2026.
+'Matched wording' is trimmed to exactly agreeing syllables (whole words; S. Jia's notes of
+5 and 8 Dec. 2026); the score is not changed by the trim.
+A commentary whose sections carry no sūtra numbers (`infer_refs_from` in the YAML) gets
+them from the commentary-order chain of verbatim anchors in its root commentary ("≈" =
+anchored, "≈…?" = interpolated).
 
-Sheets: About, Summary, Shared wording (surface score >= 20), Short overlaps (< 20),
-Semantic zones, Semantic rows (aligned rows in zones), Shared vocabulary (rows the
-near-quote gates set apart), Semantic pairs (strong single pairs outside every zone:
-the siddhi texts are independent treatises, so most of their parallels are single
-verses that never form a zone).  Every labelling sheet has two separate fields, as
-agreed on 10 Nov.: 'Label' (S/Q/T/N: why the pair goes together) and 'Worth showing?'
-(yes/no), plus a free comment.
-Nyāsa / Padamañjarī sections carry no sūtra numbers: their Kāśikā sūtra is inferred from
-the commentary-order chain of verbatim Kāśikā anchors (as on 2026-10-21; "≈" = anchored,
-"≈…?" = interpolated).
+Was make_v4_xlsx.py (2026-12-01), with a SETS dict and set-name branches.
 """
 import bisect
 import json
@@ -30,52 +31,28 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import out  # noqa: E402
+from wording_trim import trim_pair  # noqa: E402
 
-BASE = out("skt_v4_rerun_2026-12-01")
-DATE = "2026-12-01"
-STRONG = 20.0
 BOLD, WRAP = Font(bold=True), Alignment(wrap_text=True, vertical="top")
 FILL_A, FILL_B = "EAF2FB", "FBEAEA"
 
-SETS = {
-    "siddhi": dict(
-        texts={"AAK": ("aak_sid", "Acintyādvayakramopadeśa"), "AS": ("as_sid", "Advayasiddhi"),
-               "AV": ("av_sid", "Advayavivaraṇa"), "GS": ("gs_sid", "Guhyasiddhi"),
-               "JS": ("js_sid", "Jñānasiddhi"), "PUV": ("puv_sid", "Prajñopāyaviniścayasiddhi"),
-               "SS": ("ss_sid", "Sahajasiddhi"), "TS": ("ts_sid", "Vyaktabhāvānugatattvasiddhi")},
-        books=[("Siddhi_parallels_v4", "Guhyādi-aṣṭasiddhi: parallels (v4)", None)],
-        pair_sim=0.75, pair_sim_low=0.72),
-    "shanshan": dict(
-        texts={"KV": ("kv_shj", "Kāśikāvṛtti"), "MBh": ("mbh_shj", "Mahābhāṣya"),
-               "Ny": ("ny_shj", "Nyāsa"), "PM": ("pm_shj", "Padamañjarī"),
-               "AKBh": ("akbh_shj", "Abhidharmakośabhāṣya"), "AKVy": ("akvy_shj", "Sphuṭārthā"),
-               "TA": ("ta_shj", "Tattvārthā ch. 1")},
-        books=[("Grammar_parallels_v4", "Grammatical texts: parallels (v4)", ("G", "G")),
-               ("Abhidharma_parallels_v4", "Abhidharma texts: parallels (v4)", ("A", "A")),
-               ("Grammar_x_Abhidharma_parallels_v4",
-                "Grammatical × Abhidharma texts: parallels (v4)", ("G", "A"))],
-        pair_sim=0.80, pair_sim_low=0.80, mutual_low=0.72,
-        no_short={"Grammar_parallels_v4"}),   # 94k short overlaps: sheet left out (Goody 2026-12-01)
-    "harunaga_within": dict(
-        texts={"JSS": ("j_sakarasiddhi", "Sākārasiddhi"), "JSG": ("j_sakarasamgraha", "Sākārasaṃgraha"),
-               "RPU": ("r_prajnaparamitopadesa", "Prajñāpāramitopadeśa"),
-               "RMV": ("r_muktavali", "Muktāvalī")},
-        books=[("JJ_RR_parallels", "Within one author: Jñānaśrīmitra × Jñānaśrīmitra, "
-                "Ratnākaraśānti × Ratnākaraśānti (v4)", ("pairs", {frozenset(("JSS", "JSG")),
-                                                                 frozenset(("RPU", "RMV"))}))],
-        root=out("harunaga_texts_2026-11-10"), match="within_run",
-        outdir=out("harunaga_texts_2026-11-10/deliverables"),
-        date="2026-12-01", pair_sim=0.75, pair_sim_low=0.75),
-}
-GROUP = {"KV": "G", "MBh": "G", "Ny": "G", "PM": "G", "AKBh": "A", "AKVy": "A", "TA": "A"}
 
-NAME = sys.argv[1]
-CFG = SETS[NAME]
-TEXTS = CFG["texts"]
-ROOT = CFG.get("root", os.path.join(BASE, NAME))
-JR = os.path.join(ROOT, CFG.get("match", "match"))
-OUTDIR = CFG.get("outdir", os.path.join(BASE, "deliverables"))
+
+def setup(cfg):
+    """Module globals for one set (the builder's functions read them)."""
+    global CFG, TEXTS, TCFG, ROOT, JR, OUTDIR, DATE, STRONG, FLOOR, GROUP, CHAINS, SET_CFG
+    SET_CFG = cfg
+    CFG = cfg["workbook"]
+    TCFG = cfg["texts"]
+    TEXTS = {fid: (t["key"], t["short"]) for fid, t in TCFG.items()}
+    GROUP = {fid: t["group"] for fid, t in TCFG.items()}
+    CHAINS = [list(c) for c in CFG["chronology"]]
+    ROOT = cfg["root"]
+    JR = os.path.join(ROOT, "match")
+    OUTDIR = os.path.join(ROOT, "deliverables")
+    DATE = str(cfg["date"])
+    STRONG = float(CFG["floor"])
+    FLOOR = f"{STRONG:g}"
 
 
 def load():
@@ -88,8 +65,6 @@ def load():
     return meta, units, segrows
 
 
-META, UNITS, SEGROWS = load()
-SURF = pd.read_csv(os.path.join(JR, "parallels", "surface_matches.csv"))
 
 
 def unit(fid, pos):
@@ -120,19 +95,19 @@ def _backbone(anc):
 
 
 def infer_refs(max_gap=300):
-    """pos -> "≈a.p.s" / "≈a.p.s?" for Nyāsa and Padamañjarī units in '§k' sections."""
+    """pos -> "≈a.p.s" / "≈a.p.s?" for the units in unnumbered ('§k') sections of a text with
+    `infer_refs_from: <root commentary>` (Nyāsa, Padamañjarī from the Kāśikā)."""
     res = {}
-    if "KV" not in TEXTS:
-        return res
-    kv_ref = [unit("KV", p).get("ref", "") for p in range(1, len(META["KV"]) + 1)]
-    for fid in ("Ny", "PM"):
-        if fid not in TEXTS:
+    for fid, t in TCFG.items():
+        root = t["infer_refs_from"]
+        if root not in TEXTS:
             continue
+        kv_ref = [unit(root, p).get("ref", "") for p in range(1, len(META[root]) + 1)]
         anc = []
         for _, x in SURF.iterrows():
-            if {x.file_id_a, x.file_id_b} == {"KV", fid}:
-                kv = (x.seg_a0 + x.seg_a1) / 2 if x.file_id_a == "KV" else (x.seg_b0 + x.seg_b1) / 2
-                ot = (x.seg_b0 + x.seg_b1) / 2 if x.file_id_a == "KV" else (x.seg_a0 + x.seg_a1) / 2
+            if {x.file_id_a, x.file_id_b} == {root, fid}:
+                kv = (x.seg_a0 + x.seg_a1) / 2 if x.file_id_a == root else (x.seg_b0 + x.seg_b1) / 2
+                ot = (x.seg_b0 + x.seg_b1) / 2 if x.file_id_a == root else (x.seg_a0 + x.seg_a1) / 2
                 anc.append((kv, ot))
         bb = _backbone(anc)
         ys = [y for _, y in bb]
@@ -160,16 +135,15 @@ def infer_refs(max_gap=300):
             if guess:
                 for p in ps:
                     res[(fid, p)] = guess
-        print(f"[refs] {fid}: {len(bb)} commentary-order Kāśikā anchors, "
+        print(f"[refs] {fid}: {len(bb)} commentary-order {root} anchors, "
               f"{sum(1 for k in res if k[0] == fid)} units located", flush=True)
     return res
 
 
-INFERRED = infer_refs()
 
 
 def lines(fid, p0, p1):
-    if fid == "Ny":                                    # one-line e-text: sections instead
+    if TCFG[fid]["one_line"]:                          # one-line e-text: sections instead
         return ""
     a, b = unit(fid, p0), unit(fid, p1)
     lo, hi = a["line"], max(b.get("line_to", b["line"]), a.get("line_to", a["line"]))
@@ -184,7 +158,7 @@ def ref(fid, p0, p1):
         bits = [u.get("ref") or ""]
         if (fid, p) in INFERRED:
             bits.append(INFERRED[(fid, p)])
-        if r.get("loc_from") and fid not in ("Ny",):
+        if r.get("loc_from") and not TCFG[fid]["one_line"]:
             bits.append(f"[{r['loc_from']}]")
         if u.get("metre") and u.get("role") not in ("sūtra", "kārikā") \
                 and u["metre"] != "unidentified":
@@ -213,8 +187,7 @@ def in_book(fa, fb, sel):
         return True
     if sel[0] == "pairs":
         return frozenset((fa, fb)) in sel[1]
-    ga, gb = GROUP[fa], GROUP[fb]
-    return sorted((ga, gb)) == sorted(sel)
+    return sorted((GROUP[fa], GROUP[fb])) == sorted(sel)
 
 
 # ------------------------------------------------ channels
@@ -245,16 +218,116 @@ def surface_rows():
     for _, x in s.iterrows():
         fa, fb = x.file_id_a, x.file_id_b
         a0, a1, b0, b1 = int(x.seg_a0), int(x.seg_a1), int(x.seg_b0), int(x.seg_b1)
-        out.append(dict(
+        ca = x.core_a if isinstance(x.core_a, str) else ""
+        cb = x.core_b if isinstance(x.core_b, str) else ""
+        if CFG["trim_wording"]:
+            ca, cb = trim_pair(ca, cb)
+        occ = ((fa, int(x.tok_a0), int(x.tok_a1), a0, a1), (fb, int(x.tok_b0), int(x.tok_b1), b0, b1)) \
+            if pd.notna(x.tok_a0) and pd.notna(x.tok_b0) else None
+        out.append(dict(occ=occ, rep="",
             score=round(x.sw), a=TEXTS[fa][1], al=lines(fa, a0, a1), aref=ref(fa, a0, a1),
-            ak=kind(fa, a0, a1), acore=x.core_a if isinstance(x.core_a, str) else "",
+            ak=kind(fa, a0, a1), acore=ca,
             apas=passage(fa, a0, a1), b=TEXTS[fb][1], bl=lines(fb, b0, b1), bref=ref(fb, b0, b1),
-            bk=kind(fb, b0, b1), bcore=x.core_b if isinstance(x.core_b, str) else "",
+            bk=kind(fb, b0, b1), bcore=cb,
             bpas=passage(fb, b0, b1),
             also=also_in(fa, (int(x.tok_a0), int(x.tok_a1)), fb, (int(x.tok_b0), int(x.tok_b1)))
             if pd.notna(x.tok_a0) and pd.notna(x.tok_b0) else "",
             pair=(fa, fb)))
     return out
+
+
+class _DSU:
+    def __init__(self, n):
+        self.p = list(range(n))
+
+    def find(self, k):
+        p = self.p
+        while p[k] != k:
+            p[k] = p[p[k]]
+            k = p[k]
+        return k
+
+    def union(self, a, b):
+        self.p[self.find(a)] = self.find(b)
+
+
+def earlier(f, g):
+    """Is text f known to be earlier than text g (some chronology chain has f before g)?"""
+    return any(f in c and g in c and c.index(f) < c.index(g) for c in CHAINS)
+
+
+def repeated_entries(surf, min_places):
+    """S. Jia's 'Sources' layer, for any set (2026-12-10): wording found in >= min_places
+    places is one entry listing every place.  Two match ends in one text are the same place
+    only when they cover the same wording (overlap >= half of the LONGER span), so a pāda
+    match inside a whole-verse match stays apart (the v7 lesson of 4 Dec.: group what covers
+    the same wording, not what merely touches).  With a chronology the one place that no
+    other place of the entry is known to precede heads the entry ('earliest').
+    -> [entry dict]; sets x["rep"] on the member matches."""
+    for x in surf:
+        x["rep"] = ""
+    occ, owner = [], []                       # (fid, tok0, tok1, seg0, seg1), match index
+    for i, x in enumerate(surf):
+        if x["occ"]:
+            for o in x["occ"]:
+                occ.append(o)
+                owner.append(i)
+    comp, same = _DSU(len(occ)), _DSU(len(occ))
+    by_file = defaultdict(list)
+    for k, o in enumerate(occ):
+        by_file[o[0]].append(k)
+    for ks in by_file.values():               # sweep by start: only overlapping spans meet
+        ks.sort(key=lambda k: occ[k][1])
+        active = []
+        for b in ks:
+            q0, q1 = occ[b][1], occ[b][2]
+            active = [a for a in active if occ[a][2] > q0]
+            for a in active:
+                p0, p1 = occ[a][1], occ[a][2]
+                if min(p1, q1) - max(p0, q0) >= 0.5 * max(p1 - p0, q1 - q0, 1):
+                    comp.union(a, b)
+                    same.union(a, b)
+            active.append(b)
+    for k in range(0, len(occ), 2):            # the two ends of a match
+        comp.union(k, k + 1)
+    comps = defaultdict(list)
+    for k in range(len(occ)):
+        comps[comp.find(k)].append(k)
+    order = list(TEXTS)
+    entries = []
+    for ks in comps.values():
+        places = defaultdict(list)
+        for k in ks:
+            places[same.find(k)].append(k)
+        if len(places) < min_places:
+            continue
+        members = sorted({owner[k] for k in ks}, key=lambda i: -surf[i]["score"])
+        pl = []
+        for grp in places.values():
+            k = max(grp, key=lambda k: surf[owner[k]]["score"])   # the place's strongest match
+            x, side = surf[owner[k]], k % 2
+            f, _, _, g0, g1 = occ[k]
+            pl.append(dict(fid=f, name=TEXTS[f][1], lines=lines(f, g0, g1), ref=ref(f, g0, g1),
+                           kind=kind(f, g0, g1), wording=x["bcore"] if side else x["acore"],
+                           passage=passage(f, g0, g1), g0=g0, mark=""))
+        heads = [p for p in pl if not any(earlier(q["fid"], p["fid"]) for q in pl)]
+        known = CHAINS and len({p["fid"] for p in heads}) == 1 and len(heads) < len(pl) \
+            and any(earlier(heads[0]["fid"], q["fid"]) for q in pl)
+        pl.sort(key=lambda p: (0 if known and p["fid"] == heads[0]["fid"] else 1,
+                               order.index(p["fid"]), p["g0"]))
+        if known:
+            for p in pl:
+                if p["fid"] == heads[0]["fid"]:
+                    p["mark"] = "earliest"
+        best = surf[members[0]]
+        entries.append(dict(places=pl, score=best["score"],
+                            phrase=pl[0]["wording"] if known else best["acore"],
+                            n_matches=len(members), members=members))
+    entries.sort(key=lambda e: (-e["score"], -len(e["places"])))
+    for n, e in enumerate(entries, 1):
+        for i in e["members"]:
+            surf[i]["rep"] = f"entry {n} ({len(e['places'])} places)"
+    return entries
 
 
 def aligned(path):
@@ -377,43 +450,61 @@ def mutual_on(sel):
 
 
 def about(title, names, sel, n_single_sim, short=True):
+    has_root = any(r["type"] == "s" or r.get("role") == "kārikā"
+                   for rows in SEGROWS.values() for r in rows.values())
+    one_line = [TEXTS[f][1] for f, t in TCFG.items() if t["one_line"]]
+    inferred = [(TEXTS[f][1], TEXTS[t["infer_refs_from"]][1]) for f, t in TCFG.items()
+                if t["infer_refs_from"] in TEXTS]
     a = [(title, ""), ("", ""),
-         ("Texts", ", ".join(names) + "."
-          + (" Only the pairs within one author were compared here: Sākārasiddhi × Sākārasaṃgraha "
-             "(Jñānaśrīmitra) and Prajñāpāramitopadeśa × Muktāvalī (Ratnākaraśānti). The "
-             "Jñānaśrīmitra × Ratnākaraśānti results are in the workbook of 30 Nov.; the "
-             "segmentation and the settings are the same." if NAME == "harunaga_within" else "")),
-         ("Segmentation", "The v4 segmentation that H. Isaacson reviewed for the Jñānaśrīmitra / "
-          "Ratnākaraśānti texts (Nov. 2026): verse recognised by its metre (28 classical metres, "
-          "the śloka with its vipulās, the āryā), also inside prose; verse quarters given "
-          "piecemeal assembled; prose cut at daṇḍas and sentence marks; frames ('iti', 'uktaṃ ca', "
-          "'tathā hi' …), pratīkas ('X iti', 'X ityādi') and headings kept in the text but not "
-          "matched; quotations marked.")]
-    if NAME == "shanshan":
-        a += [("", "For these commentaries also: the sūtras that head the Kāśikā and "
-               "Padamañjarī comments are root text, not commentary, and are labelled 'sūtra (root "
-               "text)'; a Nyāsa passage marked <<…>> or any passage identical to a Kāśikā sūtra is a "
-               "sūtra quotation; no matched unit ever runs across the boundary of a sūtra (or of a "
-               "Nyāsa / Padamañjarī comment section).")]
+         ("Texts", ", ".join(names) + "."),
+         ("Segmentation", "The editor's own units: prose is cut at | || ? and full stops (only a "
+          "stretch of more than 80 words without any punctuation is cut further, at sentence "
+          "openers and closers); verse is recognised by its metre (28 classical metres, the śloka "
+          "with its vipulās, the āryā), and where the editor numbers a verse it is one verse even "
+          "when it does not scan; verse quarters given piecemeal are assembled. Citation frames "
+          "('uktaṃ ca', 'punaś ca —', 'tathā hi' …) stay with the passage they introduce and are "
+          "left out of the matched text; pratīkas ('X iti', 'X ityādi') and headings are kept in "
+          "the text but not matched; quotations are marked.")]
+    if has_root:
+        a += [("", "Root text: the sūtras that head a comment (and kārikās inside a bhāṣya) are "
+               "labelled 'sūtra (root text)' / 'kārikā (root text)'; a passage marked as a sūtra "
+               "quotation, or identical to a sūtra of these texts, is a sūtra quotation; no matched "
+               "unit ever runs across the boundary of a sūtra or of a comment section.")]
     a += [("Method", "The parallel-detection pipeline used for the Tibetan corpus, with the same "
            "settings; only the language-specific parts are Sanskrit (embedding model "
            "Qwen3-Embedding-8B, syllable and word rules). No language model judges anything. Units: "
            "prose pieces of 7-25 syllables (cut at clause boundaries, short pieces joined to the "
-           "next, never across a section), every verse whole."),
+           "next, never across a section), every verse whole. The same pipeline and the same "
+           "settings are used for every set of Sanskrit texts."),
           ("Two channels", "Shared wording: runs of the same syllables in both texts (spaces, "
            "punctuation and avagraha ignored, so sandhi and word division do not matter), scored by "
            "local alignment. Similar content: units whose meaning is close, grouped into zones where "
            "the two texts run in parallel and aligned in order inside each zone. A pair whose two "
            "sides lie at least half inside shared wording counts as shared wording only."),
           ("", ""), ("Sheets", ""),
-          ("Shared wording", "Near-verbatim correspondences (score ≥ 20, about ten syllables in "
-           "common; 500 is a passage of several sentences). 'Matched wording' is the aligned stretch, "
-           "'Passage' the whole units it lies in. 'Same wording also in' names other texts of this set "
-           "where the same wording is found, which usually marks a common source."),
-          ("Short overlaps", "The same, score < 20: mostly short phrases; listed for completeness."
-           if short else "Not included in this workbook: the four commentaries on the same sūtras "
-           "share tens of thousands of short phrases (score < 20). The Summary still counts them; "
-           "they are available on request."),
+          ("Shared wording", f"Near-verbatim correspondences (score ≥ {FLOOR}, about "
+           f"{round(STRONG / 2)} syllables in common; 500 is a passage of several sentences). "
+           "'Matched wording' is the aligned stretch, 'Passage' the whole units it lies in. 'Same "
+           "wording also in' names other texts of this set where the same wording is found, which "
+           "usually marks a common source.")]
+    if CFG["trim_wording"]:
+        a += [("", "'Matched wording' starts and ends on syllables that agree exactly; a word at "
+               "either end that agrees only in part is left out (the score is not changed by this).")]
+    if CFG["repeated_min_places"]:
+        a += [("Repeated wording", f"Wording found in {CFG['repeated_min_places']} or more places (in "
+               "any of these texts, shared wording and short overlaps together), as one entry: the "
+               "main row gives the wording, the rows under it every place where it occurs (fold them "
+               "with the [–]/[+] buttons at the left). Such wording is often a stock formula or a "
+               "common source rather than one text drawing on another, so one mark on the main row "
+               "covers all its places. Two places count as one only when they cover the same wording, "
+               "so a single pāda inside a shared verse is an entry of its own."
+               + (" Where the order of the texts is known (" + "; ".join(
+                   " < ".join(TEXTS[f][1] for f in c) for c in CHAINS) + "), the earliest place "
+                  "is listed first and marked 'earliest'." if CHAINS else ""))]
+    a += [("Short overlaps", f"The same, score < {FLOOR}: mostly short phrases; listed for "
+           "completeness." if short else f"Not included in this workbook: these texts share tens of "
+           f"thousands of short phrases (score < {FLOOR}). The Summary still counts them; they are "
+           "available on request."),
           ("Semantic zones", "Stretches where two texts run in parallel in content (line ranges, "
            "strength, tier A strongest)."),
           ("Semantic rows", "Pairs of units inside those zones, in order. Not every row is a real "
@@ -424,33 +515,37 @@ def about(title, names, sel, n_single_sim, short=True):
            "no zone, strongest first; a unit appears at most twice (generic verses would otherwise "
            "fill the sheet). Independent works that do not follow one another in order show most of "
            "their parallels here." + (f" Tier 'strong' = similarity ≥ {n_single_sim}; 'weaker' = "
-           f"{CFG['pair_sim_low']}-{n_single_sim}: on your October labels about half of these were "
-           "S." if CFG["pair_sim_low"] < n_single_sim else "")
-           + (" The sheet shows the 400 strongest." if CFG.get("mutual_low") is not None else "")),
-          ] + ([("Weaker pairs (mutual best)",
-                 f"Pairs below that ({CFG['mutual_low']}-{n_single_sim}) that lie in no zone, kept "
-                 "only when each unit is the other's closest match in that text. In document order "
-                 "of Text A, so a section can be looked up. Weaker evidence: on your grammar labels "
-                 "this check kept 2 of the 4 S/Q pairs in this band and 1 of the 6 T/N.")]
-               if mutual_on(sel) else []) + [
-          ("", ""),
+           f"{CFG['pair_sim_low']}-{n_single_sim}." if CFG["pair_sim_low"] < n_single_sim else "")
+           + (" The sheet shows the 400 strongest." if CFG.get("mutual_low") is not None else ""))]
+    if mutual_on(sel):
+        a += [("Weaker pairs (mutual best)",
+               f"Pairs below that ({CFG['mutual_low']}-{n_single_sim}) that lie in no zone, kept "
+               "only when each unit is the other's closest match in that text. In document order "
+               "of Text A, so a section can be looked up. Weaker evidence.")]
+    refs = ("'Lines' are line numbers in the e-text files you sent"
+            + (f" ({', '.join(one_line)}: one long line, so its sections '§k' are counted at '||')"
+               if one_line else "")
+            + "; 'Ref' is the sūtra, kārikā or verse number of the e-text, or the position after "
+            "the last verse, with the metre for verse.")
+    if inferred:
+        refs += (" For " + ", ".join(f for f, _ in inferred) + " the sūtra is inferred from verbatim "
+                 + inferred[0][1] + " passages in the same section ('≈', or '≈ …?' when "
+                 "interpolated between such passages).")
+    a += [("", ""),
           ("Labels", "Two separate fields, as agreed on 10 Nov. 'Label' says why the two go together: "
            "S same point in other words; Q quotation or same wording; T same topic, different point; "
            "N unrelated. 'Worth showing?' says whether a scholar would want to see this pair, "
            "whatever its label. A comment is always welcome, and a few marks are already useful."),
-          ("Lines and references", "'Lines' are line numbers in the e-text files you sent (the Nyāsa "
-           "is one long line: its sections '§k' are counted at '||'). 'Ref' is the sūtra, kārikā or "
-           "verse number of the e-text; for the Nyāsa and Padamañjarī the Kāśikā sūtra is inferred "
-           "from verbatim Kāśikā passages in the same section ('≈', or '≈ …?' when interpolated "
-           "between such passages)." if NAME == "shanshan" else
-           "'Lines' are line numbers in the e-text files you sent; 'Ref' is the verse number of the "
-           "e-text, or the position after the last verse, with the metre for verse."),
+          ("Lines and references", refs),
           ("Direction", "The tables say only that two passages correspond; which text uses which is "
            "left to you.")]
+    notes = CFG.get("notes") or []
+    if notes:
+        a += [("", ""), ("This version", "")] + [tuple(n) for n in notes]
     return a
 
 
-def build(fname, title, sel, surf_all, rows_all, nq_all, single_all):
+def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
     keep = lambda xs: [x for x in xs if in_book(x["pair"][0], x["pair"][1], sel)]
     surf, rows, nq, single = keep(surf_all), keep(rows_all), keep(nq_all), keep(single_all)
     zones = pd.read_csv(os.path.join(JR, "zones", "zones.csv")) \
@@ -464,7 +559,6 @@ def build(fname, title, sel, surf_all, rows_all, nq_all, single_all):
     wb = Workbook()
     ws = wb.active
     ws.title = "About"
-    short = fname not in CFG.get("no_short", ())
     for a, b in about(title, [TEXTS[f][1] for f in fids], sel, CFG["pair_sim"], short):
         ws.append([a, b])
     ws["A1"].font = Font(bold=True, size=13)
@@ -491,23 +585,50 @@ def build(fname, title, sel, surf_all, rows_all, nq_all, single_all):
                      sum(1 for r in nq if set(r["pair"]) == set(p)),
                      sum(1 for r in strong_single if set(r["pair"]) == set(p))]
                     + ([sum(1 for r in mutual if set(r["pair"]) == set(p))] if has_mutual else []))
-    write_sheet(wb, "Summary", ["Text A", "Text B", "Shared wording (score ≥ 20)",
-                                "of which passages (≥ 80)", "Short overlaps (< 20)",
+    write_sheet(wb, "Summary", ["Text A", "Text B", f"Shared wording (score ≥ {FLOOR})",
+                                "of which passages (≥ 80)", f"Short overlaps (< {FLOOR})",
                                 "Semantic zones", "Semantic rows", "Shared-vocabulary rows",
                                 "Semantic pairs outside zones"]
                 + (["Weaker pairs, mutual best"] if has_mutual else []),
                 summ, [24, 24, 14, 14, 12, 10, 10, 12, 12, 12], label_cols=False)
 
     hdr = ["#", "Score", "Text A", "Lines", "Ref", "Kind", "Matched wording", "Passage",
-           "Text B", "Lines", "Ref", "Kind", "Matched wording", "Passage", "Same wording also in"]
-    wid = [5, 7, 16, 9, 16, 9, 45, 45, 16, 9, 16, 9, 45, 45, 18]
+           "Text B", "Lines", "Ref", "Kind", "Matched wording", "Passage", "Same wording also in"] \
+        + (["Repeated wording"] if CFG["repeated_min_places"] else [])
+    wid = [5, 7, 16, 9, 16, 9, 45, 45, 16, 9, 16, 9, 45, 45, 18] + ([14] if CFG["repeated_min_places"] else [])
+    repeated = repeated_entries(surf, CFG["repeated_min_places"]) if CFG["repeated_min_places"] else []
     fills = [(c, FILL_A) for c in range(3, 9)] + [(c, FILL_B) for c in range(9, 15)]
     for t, selr, lab in (("Shared wording", [x for x in surf if x["score"] >= STRONG], True),
-                         ("Short overlaps", [x for x in surf if x["score"] < STRONG], False))[:2 if short else 1]:
+                         ("Short overlaps", [x for x in surf if x["score"] < STRONG], CFG["short_labels"]))[:2 if short else 1]:
         write_sheet(wb, t, hdr, [[i, x["score"], x["a"], x["al"], x["aref"], x["ak"], x["acore"],
                                   x["apas"], x["b"], x["bl"], x["bref"], x["bk"], x["bcore"],
-                                  x["bpas"], x["also"]] for i, x in enumerate(selr, 1)],
+                                  x["bpas"], x["also"]] + ([x["rep"]] if CFG["repeated_min_places"] else [])
+                                 for i, x in enumerate(selr, 1)],
                     wid, fills, label_cols=lab)
+    if CFG["repeated_min_places"]:
+        rrows, sub = [], []
+        for n, e in enumerate(repeated, 1):
+            rrows.append([n, len(e["places"]), e["score"],
+                         ", ".join(dict.fromkeys(p["name"] for p in e["places"])), "", "", "",
+                         e["phrase"], ""])
+            sub.append(False)
+            for p in e["places"]:
+                rrows.append(["", p["mark"], "", p["name"], p["lines"], p["ref"], p["kind"], p["wording"],
+                             p["passage"]])
+                sub.append(True)
+        ws_r = write_sheet(wb, "Repeated wording", ["Entry", "Places", "Best score", "Text", "Lines",
+                                                    "Ref", "Kind", "Wording", "Passage"],
+                           rrows, [6, 7, 8, 22, 9, 16, 9, 45, 60], label_cols=True)
+        ws_r.sheet_properties.outlinePr.summaryBelow = False
+        sub_font = Font(italic=True, color="555555")
+        for r, is_sub in enumerate(sub, 2):
+            if is_sub:
+                ws_r.row_dimensions[r].outlineLevel = 1
+                for c in ws_r[r]:
+                    c.font = sub_font
+            else:
+                for c in ws_r[r]:
+                    c.font = BOLD
 
     zr = []
     for _, z in zones.iterrows():
@@ -548,19 +669,46 @@ def build(fname, title, sel, surf_all, rows_all, nq_all, single_all):
     wb.save(out)
     tot = [sum(r[k] for r in summ) for k in range(2, 9)] + \
         [sum(r[9] for r in summ) if has_mutual else 0]
-    print(f"{out}\n  shared≥20 {tot[0]} (passages {tot[1]}), short {tot[2]}, zones {tot[3]}, "
+    print(f"{out}\n  shared≥{FLOOR} {tot[0]} (passages {tot[1]}), short {tot[2]}, zones {tot[3]}, "
           f"rows {tot[4]}, shared-vocab {tot[5]}, single pairs {tot[6]} (sheet capped at 400)"
-          + (f", mutual-best weaker {tot[7]}" if has_mutual else ""), flush=True)
+          + (f", mutual-best weaker {tot[7]}" if has_mutual else "")
+          + (f", repeated-wording entries {len(repeated)}" if CFG["repeated_min_places"] else ""), flush=True)
+    return out
 
 
-def main():
+def books(cfg):
+    """[(file stem, title, selection, short overlaps?)] of the set's workbook(s)."""
+    wcfg = cfg["workbook"]
+    bs = wcfg["books"] or [dict(file=wcfg.get("file") or f"{cfg['name'].capitalize()}_parallels",
+                                title=f"{cfg['title']}: parallels")]
+    v = cfg.get("version")
+    out = []
+    for b in bs:
+        sel = tuple(b["groups"]) if b.get("groups") else \
+            ("pairs", {frozenset(p) for p in b["pairs"]}) if b.get("pairs") else None
+        out.append((b["file"] + (f"_{v}" if v else ""), b["title"] + (f" ({v})" if v else ""),
+                    sel, b.get("short_overlaps", True)))
+    return out
+
+
+def book_paths(cfg):
+    return [os.path.join(cfg["root"], "deliverables", f"{f}_{cfg['date']}.xlsx") for f, *_ in books(cfg)]
+
+
+def run(cfg):
+    global META, UNITS, SEGROWS, SURF, INFERRED
+    setup(cfg)
+    META, UNITS, SEGROWS = load()
+    SURF = pd.read_csv(os.path.join(JR, "parallels", "surface_matches.csv"))
+    INFERRED = infer_refs()
     surf = surface_rows()
     rows = aligned(os.path.join(JR, "zones", "aligned_refined.csv"))
     nq = aligned(os.path.join(JR, "zones", "aligned_refined_near_quote.csv"))
     single = single_pairs(rows, nq, CFG["pair_sim_low"])
-    for fname, title, sel in CFG["books"]:
-        build(fname, title, sel, surf, rows, nq, single)
+    return [build(f, title, sel, short, surf, rows, nq, single) for f, title, sel, short in books(cfg)]
 
 
 if __name__ == "__main__":
-    main()
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import skt_config
+    run(skt_config.load(sys.argv[1]))

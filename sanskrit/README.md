@@ -30,7 +30,7 @@ export CUDA_VISIBLE_DEVICES=<one free GPU, ~18 GB>      # embed and post stages 
   in the data root, e.g. `$PARALLELS_OUT_ROOT/skt_v4_rerun_2026-12-01/siddhi/{run,match}`.
 
 So a re-run never touches the delivered results. A fresh output root needs the whole chain
-for a text set (segmenter, then `run_v4.py`, then the workbook builders). To continue or
+for a text set (`pipeline.py <set>.yaml`, all stages). To continue or
 rebuild a delivered run in place, set `PARALLELS_OUT_ROOT=$PARALLELS_DATA_ROOT` on purpose.
 An unset variable shows up as a path under `/PARALLELS_OUT_ROOT-is-not-set` in the first
 error.
@@ -39,68 +39,79 @@ Python: the repo's own environment (`./install.sh`, see the top-level README) ha
 including `accelerate`. The server's shared `torch_env` also works if triton is hidden
 (`PYTHONPATH=<repo>/pyshim`).
 
-A new text set gets its own run folder (copy a `seg_*_v4.py` and the matching `run_v4.py`
-entry and change the folder names).
+## The pipeline (since 2026-12-10: one pipeline for every text set)
 
-## The pipeline (v4, current)
-
-```
-raw text ──► segmenter ──► <key>_matcher_units.json ──► run_jr.py / run_v4.py ──► make_*_xlsx.py
-             (deterministic,      (7–25 syllables,          units → embed → stores → detect
-              per text set)        stanzas whole)           → surface → split → rank → post
+```bash
+python sanskrit/pipeline.py sanskrit/sets/<set>.yaml [segment] [match] [workbook] [labels] [sources]
 ```
 
-1. **Segmentation** (CPU, seconds to minutes), one segmenter per text set:
+```
+raw e-texts ─► segment ─► <key>_matcher_units.json ─► match ─► workbook ─► labels ─► (sources)
+  (reader per    skt_segment.py        units → embed → stores → detect   skt_workbook.py  skt_labels.py
+   file format)  + skt_readers.py      → surface → split → rank → post
+                                       (run_jr.py stages; embeddings reused by text)
+```
 
-   | Text set | Segmenter | Raw input | Output |
-   |---|---|---|---|
-   | Harunaga's 4 texts (Jñānaśrīmitra, Ratnākaraśānti) | `convert_harunaga.py` | `harunaga_texts_2026-11-10/raw` | `harunaga_texts_2026-11-10/run` |
-   | 8 Vajrayāna siddhi texts (Yadi Qu) | `seg_siddhi_v4.py` | `skt_texts_2026-10-29/raw` | `skt_v4_rerun_2026-12-01/siddhi/run` |
-   | 7 grammar + Abhidharma texts (Shanshan Jia) | `seg_shanshan_v4.py` | `shanshan_texts_2026-10-20/raw` | `skt_v4_rerun_2026-12-01/shanshan/run` |
+A text set is ONE YAML file in `sets/` (`siddhi.yaml` Yadi Qu, `shanshan.yaml` Shanshan Jia,
+`harunaga.yaml` Harunaga Isaacson): its texts, the reader of each file, where inputs and
+outputs are, the workbook layout (one book, or books by text group), the chronology of the
+texts if known, and the scholar returns to carry over. Every method value has one default
+for all sets in `skt_config.py`; a YAML overrides one only with a reason next to it.
+Until 2026-12-10 each scholar had their own segmenter and builder branch (`seg_siddhi_v4.py`,
+`seg_shanshan_v4.py`, `run_v4.py`, `make_v4_xlsx.py` with a SETS dict), so a fix made for
+one scholar never reached the others; those are in git history.
 
-   Shared engine: `metre.py` (scansion and metre identification, so verses stay whole),
-   `matcher_units.py` (the Tibetan 7–25-syllable rule in Sanskrit syllables),
-   `normalise.py` (spelling keys for matching only), `skt_chunk.py` (clause cuts),
-   `convert_shanshan.py` (per-text cleaning for Shanshan's files).
-   Tests: `python -m pytest -q sanskrit/tests` (each case was checked by hand, several
-   with Harunaga Isaacson).
+A new text set: write `sets/<name>.yaml` (copy the closest one) and run all stages. A new
+e-text FORMAT: add a reader to `skt_readers.py` (a reader knows a file format, never a
+scholar).
 
-2. **Matching**: `run_jr.py [stages]` runs J × R; `run_v4.py <siddhi|shanshan|harunaga_within> [stages]`
-   runs the same code on another set (it only swaps `run_jr`'s data globals).
-   Stages: `units embed stores detect surface split rank post` (default all).
+1. **segment** (CPU, seconds to minutes; `skt_segment.py`, rules in its docstring). One
+   engine for every set: the editor's punctuation is trusted (prose cut at | || ? and full
+   stops; only unpunctuated stretches > 80 words are cut further); verse by metre
+   (`metre.py`), and in a file whose numbers mark verses an unscanned numbered span is a verse
+   too (`convert_harunaga.numbers_mark_verses`: the Muktāvalī numbers prose, so not there);
+   citation frames shown with the passage they introduce and not matched; sūtra rows,
+   sūtra quotations and pratīkas; titles; matched units of 7-25 syllables
+   (`matcher_units.py`), verses whole, never across a section.
+   Readers (`skt_readers.py`): `lines` (pāda-line files: Harunaga's, Yadi's; cleaning steps
+   in the YAML), `kv mbh ny pm akbh akvy ta` (Shanshan's grammatical and Abhidharma
+   e-texts). `convert_harunaga.py` keeps its v4 defaults, so on its own it still reproduces
+   the segmentation agreed with H. Isaacson; the unified switches are set by `skt_segment`.
+   Tests: `python -m pytest -q sanskrit/tests`.
+2. **match** (`match:embed,post` runs a subset): the stages of `run_jr.py` with the set's
+   texts and pairs (`all` by default).
 
    | Stage | Code | Notes |
    |---|---|---|
-   | embed | `sanskrit_embed.py` | Qwen3-Embedding-8B, one GPU. `embed_subset.py` splits a set over two GPUs |
+   | embed | `pipeline.py` + `sanskrit_embed.py` | Qwen3-Embedding-8B; vectors of identical unit texts are reused from `match.embed_cache` (earlier runs), only new units are embedded: on the GPU in `CUDA_VISIBLE_DEVICES`, else on CPU (`""`) |
    | stores, detect | `sanskrit_detect.py` | cos ≥ 0.72 (Qwen calibration), top-10 per segment and target text, ≥ 10 syllables |
    | surface | `surface_channel.py`, `sw_dedup.py` | syllable seeds + repeated Smith-Waterman per region |
    | split | `scripts/post/seq_exclude.py filter-segments` | pair is surface-level when ≥ 50% of each side is in surface matches |
    | rank | `scripts/post/fast_pair_rank.py` | stock list `sanskrit_stock_phrases.txt` |
-   | post | `skt_post.py` | repo zones → align → refine → re-cut → surface rule → near-quote split, with Sanskrit gates from `skt_lex.py` (syllable overlap, pratīka) |
+   | post | `skt_post.py` | repo zones → align → refine → re-cut → surface rule → near-quote split, with Sanskrit gates from `skt_lex.py`; `--device cpu` when no GPU is given |
+3. **workbook** (`skt_workbook.py`): About, Summary, Shared wording (score ≥ 24: Y. Qu's labels
+   of 10 Dec. 2026, all 21 rows ≥ 24 Q, 1 of 18 below), Short overlaps, Repeated wording
+   (wording in ≥ 3 places as one entry, places folded under it; with a chronology the
+   earliest place heads it), Semantic zones / rows, Shared vocabulary, Semantic pairs,
+   Weaker pairs (mutual best, with `mutual_low`). 'Matched wording' is trimmed to exactly
+   agreeing syllables (`wording_trim.py`, S. Jia's notes of 5/8 Dec.); scores are untrimmed.
+   Notes for one delivery ("This version") are `workbook.notes` in the YAML.
+4. **labels** (`skt_labels.py`): marks in a returned workbook (any earlier version) are found
+   again by content (texts + matched wording / unit texts) and copied in, with the return's
+   tag in the comment; unfound marks are listed in `<out>/compare/labels_<tag>.csv`.
+5. **sources** (only with a `sources:` block, Shanshan's set): `grammar_sources.py` searches
+   the Abhidharma units against the grammatical texts cut by sūtra (ṅ/ṃ/m folded: the only
+   place the nasal fold is used), `make_sources_xlsx.py` adds the oldest-source 'Sources'
+   sheet to the Grammar × Abhidharma workbook.
 
-3. **Deliverables**: `make_jr_xlsx.py` (J × R workbook), `make_v4_xlsx.py <set>`
-   (parallels workbooks), `make_seg_xlsx.py <set>` (segmentation workbooks for review),
-   `make_review_xlsx.py` (carries Harunaga's comments to a new segmentation),
-   `split_seg_xlsx.py` (splits a workbook that is too big to e-mail).
-   `compare_labels.py <set>` tracks where earlier scholar labels land in a new run.
-   Grammar × Abhidharma sources (Shanshan Jia, 2 Dec. 2026): `grammar_sources.py` searches every
-   Abhidharma unit against the six grammatical texts cut by sūtra (Aṣṭādhyāyī, Vārttika,
-   Mahābhāṣya, Kāśikā, Nyāsa, Padamañjarī; ṅ/ṃ/m folded), then `make_sources_xlsx.py` turns the
-   v4 workbook into v5: a 'Sources' sheet with the oldest text as main entry and later
-   occurrences as a sub-layer, exact Nyāsa/Padamañjarī sūtras, semantic pairs grouped likewise.
-   Inputs: `$PARALLELS_DATA_ROOT/shanshan_texts_2026-10-20/raw/by_sutra_2026-12-02/`.
+Outputs: `$PARALLELS_OUT_ROOT/<out>/{run,match,deliverables,compare}` (`out:` in the YAML).
+`compare_labels.py` and `make_seg_xlsx.py` still read the delivered v4 runs (label history
+of Oct./Nov. 2026, segmentation review workbooks); `make_jr_xlsx.py`, `make_review_xlsx.py`
+belong to the J × R delivery of 30 Nov.
 
-Check after a change: re-run into a scratch output root and compare with the delivered run:
-
-```bash
-export PARALLELS_OUT_ROOT=/media/eimtest/data/<you>/skt_check
-python sanskrit/seg_siddhi_v4.py && python sanskrit/run_v4.py siddhi
-P=$PARALLELS_DATA_ROOT/skt_v4_rerun_2026-12-01/siddhi; O=$PARALLELS_OUT_ROOT/skt_v4_rerun_2026-12-01/siddhi
-diff -rq $O/run $P/run      # no output = identical segmentation
-```
-
-On 2026-12-02 this reproduced the delivered siddhi segmentation byte for byte and the
-siddhi rows and zones exactly (`run_v4.py siddhi`, ~10 min on one 3090).
+Check after a change: re-run a set into a scratch output root and compare its `run/` and
+`match/zones` with the previous run (`diff -rq`); the siddhi set reproduces in ~10 min on CPU
+when the embedding cache covers its units.
 
 ## Older drivers (before v4)
 

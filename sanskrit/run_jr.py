@@ -53,6 +53,7 @@ TEXTS = [("j_sakarasiddhi", "JSS"), ("j_sakarasamgraha", "JSG"),
 J, R = ("JSS", "JSG"), ("RPU", "RMV")
 PAIRS = [(a, b) for a in J for b in R]
 TAU, CHAIN_DROP, PER_TEXT, MIN_SYL, COVERAGE = 0.72, 0.02, 10, 10, 0.5
+DEVICE = "cuda:0"          # post stage; pipeline.py sets "cpu" when no GPU is given
 TITLE = "Jñānaśrīmitra × Ratnākaraśānti — semantic parallels (Qwen3-Embedding-8B)"
 
 
@@ -236,7 +237,7 @@ def stage_post():
                     "--surface-index", os.path.join(PAR, "surface_index.pkl"),
                     "--offsets", os.path.join(PAR, "segment_token_offsets.csv"),
                     "--coverage", str(COVERAGE),
-                    "--batch-size", "64",
+                    "--batch-size", "64", "--device", DEVICE,
                     "--steps", "zones,align,refine,recut,surface,deliver"], check=True)
 
 

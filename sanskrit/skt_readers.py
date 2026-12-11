@@ -1,57 +1,100 @@
-#!/usr/bin/env python
-"""v4 segmentation (NO LLM) of Shanshan Jia's 7 grammar / Abhidharma texts, 2026-12-01.
+"""Readers of the Sanskrit e-text formats for the unified pipeline (skt_segment.py,
+2026-12-10).  A reader knows a FILE FORMAT (its markup, numbering and cleaning), never a
+scholar or a text set; which reader a text uses is set in its set's YAML.
 
-Each file keeps the structural reading of the 2026-10-21 converter (convert_shanshan.py:
-sūtra rows, MBh sūtra refs, Nyāsa '||' sections, AKBh kārikās, AKVy paragraphs, TA
-manuscript lines), but every block now goes through the v4 engine written for
-Harunaga's texts (convert_harunaga.Seg, 2026-11-30):
-  * prose split at | || ? --- (the e-texts' "/" and "." sentence marks read as "|");
-    long undelimited prose cut at sentence openers/closers (FALLBACK);
-  * verse recognised by metre (28 classical metres, śloka with vipulās, āryā), also
-    inside prose; verse fragments of one metre assembled;
-  * frames ("iti", "uktaṃ ca", "tathā hi", …) typed "f" and not matched;
-  * roles: quotation / pratīka / gloss.
-Added for these commentaries (S. Jia's notes of 2026-11-04 and her grammar labels):
-  * the sūtra rows of the Kāśikā / Padamañjarī are typed "s" (root text, role
-    "sūtra"): matched as quotations, never merged with commentary;
-  * a matcher unit never crosses a sūtra / section boundary (para = section);
-  * Nyāsa <<…>> marks a sūtra quotation and `…` a Kāśikā lemma: a piece that is
-    such a lemma + iti is a pratīka;
-  * any piece whose text is a Kāśikā sūtra (± iti) is a sūtra quotation;
-  * a short lemma piece "X iti" (≤ 3 words, not a question) is a pratīka.
-Pratīkas, frames, headings are kept in reading order but not matched (as agreed
-with H. Isaacson for the J/R texts).
+  lines            files laid out in pāda lines closed by "|| N ||", prose split at daṇḍas
+                   (Harunaga Isaacson's J/R files, Yadi Qu's siddhi files): parsed by
+                   convert_harunaga.parse.  Optional cleaning steps (`clean:` in the YAML):
+                   apparatus ("% …" lines dropped), brackets ("[ … ]" unwrapped),
+                   page_marks ("[p. 174]", "ed. p. 12"), emdash (" — " introduces a
+                   quotation: read as the "---" of Harunaga's files).
+  kv mbh ny pm     the grammatical e-texts: Kāśikā sūtra rows, Mahābhāṣya sūtra refs,
+                   Nyāsa '||' sections with <<sūtra>> and `lemma` marks, Padamañjarī rows.
+  akbh akvy ta     Abhidharmakośabhāṣya (Pradhan; kārikā spans), Sphuṭārthā (paragraphs,
+                   Tibetan page marks), Tattvārthā ch. 1 (manuscript lines, folios).
 
-Output in ../shanshan/run/: <key>_segments.json, _atomic_units.json, _matcher_units.json.
+Block readers return [(kind, [(line, loc, text)], ref, new_para, extra)] for run_engine;
+they were moved unchanged from seg_shanshan_v4.py (2026-12-01).  The citation-frame,
+colophon and heading patterns first written for the siddhi files (seg_siddhi_v4.py) are
+general Sanskrit and are installed for every set by install_patterns().
 """
-import json
 import os
 import re
 import sys
-from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths import data, out  # noqa: E402
 import convert_harunaga as ch  # noqa: E402
-import matcher_units  # noqa: E402
 from normalise import norm_for_match  # noqa: E402
 from convert_shanshan import clean, XREF  # noqa: E402
 from gretil_kv_akvy import unjoin  # noqa: E402
 from akbh_karikas import karika_of_line  # noqa: E402
 
-ROOT = out("skt_v4_rerun_2026-12-01", "shanshan")
-RAW = data("shanshan_texts_2026-10-20", "raw")
-RUN = os.path.join(ROOT, "run")
+PAGE = re.compile(r"\[\s*(?:ed\.\s*)?p\.\s*\d+\s*\]|\b(?:ed\.\s*)?p\.\s*\d+\b")
+HEADING = re.compile(r"(parich?chedaḥ|paṭalaḥ|nirdeśaḥ)(\s+\S+)?\s*\|*$")
 
-TEXTS = {  # fid: (key, raw file, title)
-    "KV": ("kv_shj", "KV_kasika.txt", "Kāśikāvṛtti"),
-    "MBh": ("mbh_shj", "MBh_mahabhashya.txt", "Mahābhāṣya"),
-    "Ny": ("ny_shj", "Ny_nyasa.txt", "Nyāsa"),
-    "PM": ("pm_shj", "PM_padamanjari.txt", "Padamañjarī"),
-    "AKBh": ("akbh_shj", "AKBh_kosabhashya.txt", "Abhidharmakośabhāṣya"),
-    "AKVy": ("akvy_shj", "AKVy_sphutartha.txt", "Sphuṭārthā"),
-    "TA": ("ta_shj", "TA_tattvartha_ch1.txt", "Tattvārthā ch. 1"),
-}
+# Colophons, invocations and author lines of these files (the 2026-10-29 converter's
+# patterns): "iti … śrīguhyasiddhau … nirdeśo nāma …", "… parisamāptā", "kṛtir iyam …",
+# "śrīpadmavajrapādaviracitā", "śrīḍombīherukapādakṛtāyāṃ sahajasiddhau …", "oṃ X namaḥ".
+SID_COLOPHON = re.compile(
+    # "iti … siddhau … nirdeśo nāma …": the title word in the nominative, near the line end
+    # (not prose such as "iti sāmānyena nirdeśān na …", "… iti samāptaḥ puruṣārthaḥ …")
+    r"^(?:iti|ity)\b.*(?:siddh(?:au|āv)|nirdeś(?:aḥ|o)|parich?ched(?:aḥ|o)|paṭal(?:aḥ|o)|"
+    r"samāpt(?:aḥ|ā|am|aṃ))(?:\s+\S+){0,3}\s*\|*$"
+    r"|samāpt(?:aḥ|ā|am|aṃ)(?:\s+\S+)?\s*\|*$|^kṛtir\s?iya[mṃ]|viracit(?:ā|aḥ|am)\b|^\S*kṛtāyāṃ"
+    r"|^(?:oṃ\s+)?\S+\s+nam(?:aḥ|o)\s*\|*$")
+_orig_colophon = ch.is_colophon
+
+
+def is_colophon(t):
+    """A colophon line is short and not an argument ("iti cet …" is an objection)."""
+    return _orig_colophon(t) or (len(t.split()) <= 15 and not re.match(r"(?:iti|ity)\s?cet\b", t)
+                                 and bool(SID_COLOPHON.search(t)))
+
+
+# Citation introductions of the tantra quotations (Jñānasiddhi, Advayavivaraṇa):
+# "punaś ca —", "daśamapaṭale —", "guhyendumaṇitilake tantrarāje 'pi kathitam",
+# "śrīsamājottare deśitam".  Frames (not matched), and they mark what follows as quotation.
+SID_FRAME = re.compile(r"(?:punaḥ|punaś\s?ca|punar\s\S+|punas\s?tatraiva|tatraiva|"
+                       r"(?:\S+\s){0,3}\S*paṭale(?:\s\S+)?(?:\s'pi)?|"
+                       r"(?:\S+\s){0,3}(?:nigaditam|kathitam|deśitam|nirdiṣṭam|prakāśitam|uktam)|"
+                       r"(?:\S+\s){0,2}\S+e\s'pi(?:\s\S+)?|tasya\stattvam)")
+_orig_frame = ch.is_frame
+
+
+def is_frame(text):
+    t = re.sub(r"[\s,;:.\-—]+$", "", text.strip().lower())
+    return _orig_frame(text) or (len(t.split()) <= 4 and bool(SID_FRAME.fullmatch(t)))
+
+CITE = re.compile(r"ukta|āha|āhuḥ|'pi$|ślok|sūtram|paṭale|nigaditam|kathitam|deśitam|"
+                     r"nirdiṣṭam|prakāśitam|^puna|tatraiva")
+
+
+def install_patterns():
+    """General frame / colophon / heading patterns, for every set (first written for the
+    siddhi files on 2026-12-01: "punaś ca —", "daśamapaṭale —", "… nirdeśaḥ", "… samāptā")."""
+    ch.HEADING, ch.CITE = HEADING, CITE
+    ch.is_colophon, ch.is_frame = is_colophon, is_frame
+
+
+CLEAN_STEPS = ("apparatus", "brackets", "page_marks", "emdash")
+
+
+def clean_line(raw, steps):
+    """The `lines` reader's cleaning steps (see the module docstring)."""
+    if "apparatus" in steps and raw.lstrip().startswith("%"):
+        return ""
+    t = raw
+    if "page_marks" in steps:
+        t = PAGE.sub(" ", t)
+    if "brackets" in steps:
+        t = re.sub(r"\[([^\]]*)\]", r"\1", t)
+    if "emdash" in steps:
+        t = re.sub(r"\s*—\s*", " --- ", t)
+    return t if t.strip() else ""
+
+
+def raw_lines(path):
+    return open(path, encoding="utf-8").read().replace("\r", "").split("\n")
 
 # sentinels for markup that must survive the daṇḍa split
 SQ_O, SQ_C, LQ_O, LQ_C = "⟪", "⟫", "‹", "›"     # ⟪sūtra⟫  ‹lemma›
@@ -339,8 +382,6 @@ def blocks_ta(lines):
     return B.b
 
 
-BLOCKS = dict(KV=blocks_kv, MBh=blocks_mbh, Ny=blocks_ny, PM=blocks_pm,
-              AKBh=blocks_akbh, AKVy=blocks_akvy, TA=blocks_ta)
 
 
 # ------------------------------------------------------------------ engine ---
@@ -414,83 +455,5 @@ def commentary_roles(rows, sutras):
     return rows
 
 
-def matcher(rows):
-    """Tibetan-rule matcher units (7-25 syllables), built section by section so that
-    no unit crosses a sūtra / section boundary; sūtra rows are units of their own."""
-    units, cur, cur_para = [], [], None
-
-    def flush():
-        if cur:
-            units.extend(matcher_units.build(cur))
-    for r in rows:
-        if r["para"] != cur_para:
-            flush()
-            cur, cur_para = [], r["para"]
-        if r["type"] == "s":
-            cur.append(dict(r, type="v", role="quotation", group="", assembled=False,
-                            metre="sūtra"))
-        else:
-            cur.append(r)
-    flush()
-    return units
-
-
-def segment(fid, sutras):
-    key, fname, title = TEXTS[fid]
-    lines = open(os.path.join(RAW, fname), encoding="utf-8").read().replace("\r", "").split("\n")
-    rows = run_engine(fid, BLOCKS[fid](lines))
-    rows = commentary_roles(rows, sutras)
-    for i, r in enumerate(rows, 1):
-        r["seg_id"] = f"{fid}_{i}"
-    return key, title, rows
-
-
-def write(fid, key, title, rows):
-    json.dump(dict(rows=rows, title=title, fid=fid),
-              open(os.path.join(RUN, key + "_segments.json"), "w"), ensure_ascii=False)
-    mu = matcher(rows)
-    for u in mu:
-        if u["role"] == "quotation" and u["metre"] == "sūtra":
-            u["role"], u["metre"] = "sūtra", ""
-    json.dump(dict(matcher_units.to_pipeline3(mu), title=title, fid=fid),
-              open(os.path.join(RUN, key + "_matcher_units.json"), "w"), ensure_ascii=False)
-    syl = sorted(u["syl"] for u in mu)
-    pw = sorted(len(r["text"].split()) for r in rows if r["type"] == "p")
-    print(f"[seg] {fid:4s} rows={len(rows):6d} types={dict(Counter(r['type'] for r in rows))} "
-          f"prose words median={pw[len(pw) // 2] if pw else 0} "
-          f"metres={dict(Counter(r['metre'] for r in rows if r['type'] == 'v').most_common(3))} "
-          f"roles={dict(Counter(r['role'] for r in rows if r['role']))} "
-          f"units={len(mu)} codes={dict(Counter(u['code'] for u in mu))} "
-          f"syl median={syl[len(syl) // 2]} max={syl[-1]}", flush=True)
-
-
-SUTRA_KEYS = os.path.join(RUN, "kv_sutra_keys.json")
-
-
-def main():
-    """seg_shanshan_v4.py KV  first (writes the Kāśikā sūtra keys), then the others
-    (one process per text is fine)."""
-    os.makedirs(RUN, exist_ok=True)
-    fids = sys.argv[1:] or list(TEXTS)
-    if "KV" in fids or not os.path.exists(SUTRA_KEYS):
-        # Kāśikā sūtra texts (the Aṣṭādhyāyī as the KV gives it), for sūtra quotations
-        key, title, kv_rows = segment("KV", set())
-        sutras = sorted({s for s in (norm_sutra(r["text"]) for r in kv_rows if r["type"] == "s")
-                         if len(s) >= 8})
-        json.dump(sutras, open(SUTRA_KEYS, "w"), ensure_ascii=False)
-        print(f"[seg] {len(sutras)} Kāśikā sūtra keys", flush=True)
-        ss = set(sutras)                       # the Kāśikā quoting other sūtras
-        for r in kv_rows:
-            if r["type"] == "p" and r["role"] in ("", "gloss") and norm_sutra(r["text"]) in ss:
-                r["role"], r["quote_kind"] = "quotation", "sūtra"
-        write("KV", key, title, kv_rows)
-    sutras = set(json.load(open(SUTRA_KEYS)))
-    for fid in fids:
-        if fid == "KV":
-            continue
-        key, title, rows = segment(fid, sutras)
-        write(fid, key, title, rows)
-
-
-if __name__ == "__main__":
-    main()
+READERS = dict(kv=blocks_kv, mbh=blocks_mbh, ny=blocks_ny, pm=blocks_pm,
+               akbh=blocks_akbh, akvy=blocks_akvy, ta=blocks_ta)

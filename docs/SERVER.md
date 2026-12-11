@@ -76,7 +76,7 @@ export NUMPY_MADVISE_HUGEPAGE=0
   running next to the restarted one. Re-running the same command resumes (`ROOT/state/*.done`).
 - **openpyxl's `ws.max_row` scans every cell**: calling it per row makes workbook builders
   quadratic (hours at 100k rows). Keep your own row counter.
-- **Two Qwen-8B copies do not fit on one 24 GB card.** `sanskrit/run_v4.py` / `run_jr.py` free
+- **Two Qwen-8B copies do not fit on one 24 GB card.** `sanskrit/pipeline.py` / `run_jr.py` free
   the embedding model before the post stage loads it again (fixed 2026-12-02; before that,
   running all stages in one go ran out of memory). In the corpus run, cap the `row_refine`
   jobs per GPU (`REFINE_JOBS`, `RECUT_GPUS`).

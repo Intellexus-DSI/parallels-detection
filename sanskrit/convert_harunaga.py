@@ -182,6 +182,43 @@ def is_frame(text):
 # punctuated texts here are hardly affected.  bench_punct.py measures them.
 FALLBACK = True
 SPLIT_WORDS = 25
+# Switches of the unified pipeline (skt_segment.py, 2026-12-10).  The defaults are v4, so
+# this module alone still reproduces the segmentation agreed with H. Isaacson.
+#   LONG_PROSE     None = v4 (the fallback acts on every piece > SPLIT_WORDS);  N = the
+#                  editor's punctuation is trusted, and only a piece of more than N words
+#                  (an e-text without punctuation) is cut at sentence markers / searched
+#                  for verse written inside it (Y. Qu, 10 Dec 2026: "these files do not
+#                  require any further segmentation").
+#   FULLSTOP_CUT   the editor's full stops end a sentence, like a daṇḍa.
+#   EDITOR_VERSES  in a file whose numbers mark verses (>= NUMBERED_VERSE_SHARE of its
+#                  numbered spans scan), a numbered span that does not scan is a verse too
+#                  (metre "unidentified") unless a part of it is prose-long (> 26 syllables);
+#                  a span of >= 2 lines closed by a bare || is a verse only with the shape
+#                  of verse: 2-6 parts of 12-22 syllables, within 6 of each other.  (The
+#                  Muktāvalī numbers its prose comment sections: 8% of its numbered spans
+#                  scan, so its numbers are not taken as verse marks.)
+LONG_PROSE = None
+FULLSTOP_CUT = False
+EDITOR_VERSES = False
+NUMBERED_VERSE_SHARE = 0.9
+
+
+def numbers_mark_verses(rows):
+    """Share of the file's numbered spans that are verse (first pass, editor rule off)."""
+    num = re.compile(r"^\d+(?:\.\d+)*$")
+    v = {r["ref"] for r in rows if r["type"] == "v" and num.match(r["ref"] or "")}
+    p = {r["ref"] for r in rows if r["type"] in "pf" and num.match(r["ref"] or "")} - v
+    return bool(v) and len(v) / (len(v) + len(p)) >= NUMBERED_VERSE_SHARE
+
+
+def verse_shaped(lines, numbered):
+    parts = [p for p in parts_of(lines) if syl(p)]
+    s = [syl(p) for p in parts]
+    if not s:
+        return False
+    if numbered:
+        return max(s) <= 26
+    return 2 <= len(s) <= 6 and min(s) >= 10 and max(s) <= 22 and max(s) - min(s) <= 6
 MIN_SIDE = 4
 # split BEFORE these words (sentence openers) …
 OPENER = re.compile(r"^(?:nanu|atha|athavā|kiṃca|kiñca|kiṃtu|tasmā[td]\S*|ataḥ|ataeva|"
@@ -198,7 +235,7 @@ CLOSER = re.compile(r"^(?:\S*(?:iti|ityarthaḥ|ityucyate|ityāha|ityuktam)|cet|
 def split_long(piece):
     """Cut a long undelimited prose piece at discourse markers (no grammar)."""
     words = piece["text"].split()
-    if len(words) <= SPLIT_WORDS:
+    if len(words) <= max(SPLIT_WORDS, LONG_PROSE or 0):
         return [piece]
     cuts = [0]
     for k in range(1, len(words)):
@@ -210,7 +247,7 @@ def split_long(piece):
     cuts.append(len(words))
     out = []
     for a, b in zip(cuts, cuts[1:]):
-        out.append(dict(piece, text=" ".join(words[a:b]), first=piece["first"] and a == 0,
+        out.append(dict(piece, text=" ".join(words[a:b]), first=piece["first"] and a == 0, long=True,
                         last=piece["last"] and b == len(words),
                         sep_b=piece["sep_b"] if a == 0 else "",
                         sep_a=piece["sep_a"] if b == len(words) else ""))
@@ -335,6 +372,10 @@ def verse_match(parts, closed, context):
     return m if m and gate(m, context or closed) else None
 
 
+SPLIT_DANDA = r"\s*(\|\||\||\?|-{2,})\s*"
+SPLIT_FULLSTOP = r"\s*(\|\||\||\?|-{2,}|(?<=[^\s.]\.)(?=\s))\s*"
+
+
 class Seg:
     def __init__(self, fid):
         self.fid, self.rows, self.last_v = fid, [], ""
@@ -376,7 +417,7 @@ class Seg:
         ref = ref or self.ref_now()
         P = []                                   # pieces: dict(text, ln, sep_b, sep_a, first, last)
         for li, ln in enumerate(lines):
-            toks = re.split(r"\s*(\|\||\||\?|-{2,})\s*", ln[2])
+            toks = re.split(SPLIT_FULLSTOP if FULLSTOP_CUT else SPLIT_DANDA, ln[2])
             texts = [(k, toks[k]) for k in range(0, len(toks), 2) if syl(toks[k])]
             for j, (k, x) in enumerate(texts):
                 P.append(dict(text=x, ln=ln, sep_b=toks[k - 1] if k else "",
@@ -407,14 +448,16 @@ class Seg:
                            text=" / ".join(x["text"] for x in P[i:j]))
                 i = j
             else:
-                self.prose_piece(P[i]["text"], P[i]["ln"], ref)
+                self.prose_piece(P[i]["text"], P[i]["ln"], ref, long=P[i].get("long", False))
                 i += 1
 
-    def prose_piece(self, text, ln, ref):
+    def prose_piece(self, text, ln, ref, long=False):
         """Emit one prose piece; with FALLBACK, first pull out any classical-metre
-        verse written inside it without punctuation."""
+        verse written inside it without punctuation (with LONG_PROSE: only inside a
+        piece cut out of an unpunctuated stretch)."""
         words = text.split()
-        hits = metre.find_embedded(text) if FALLBACK and syl(text) >= 22 else []
+        hits = metre.find_embedded(text) if FALLBACK and syl(text) >= 22 \
+            and (LONG_PROSE is None or long or len(words) > LONG_PROSE) else []
         k = 0
         for a, b, m in hits:
             if a > k:
@@ -500,7 +543,10 @@ def group_fragments(rows, gap=20):
     return res
 
 
-def parse(fid, raw_lines):
+def parse(fid, raw_lines, _editor=None):
+    editor = EDITOR_VERSES if _editor is None else _editor
+    if editor and _editor is None:                       # does this file number its verses?
+        editor = numbers_mark_verses(parse(fid, raw_lines, _editor=False))
     S = Seg(fid)
     if raw_lines and raw_lines[0].strip() == "---":     # YAML-ish header
         end = next(i for i in range(1, len(raw_lines)) if raw_lines[i].strip() == "---")
@@ -548,7 +594,10 @@ def parse(fid, raw_lines):
                     S.verse(body[-k:], m.group(1), False, vm if vm != "count" else None)
                     break
             else:
-                S.prose(body, ref=m.group(1))           # numbered prose section
+                if editor and verse_shaped([x[2] for x in body], True):   # editor's number
+                    S.verse(body, m.group(1), False, None)
+                else:
+                    S.prose(body, ref=m.group(1))       # numbered prose section
             pend = []
             continue
         if BARE_END.search(t):
@@ -586,6 +635,8 @@ def parse(fid, raw_lines):
                 k, vm = hit
                 S.prose(body[:-k])
                 S.verse(body[-k:], "", quoted or cue, vm)
+            elif editor and len(body) >= 2 and verse_shaped([x[2] for x in body], False):
+                S.verse(body, "", quoted or cue, None)
             else:
                 S.prose(body, closed_last=True)
             pend = []

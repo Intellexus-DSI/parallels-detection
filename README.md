@@ -53,7 +53,7 @@ need: [docs/SERVER.md](docs/SERVER.md).
 |---|---|---|
 | **Text-pair study**: a few Tibetan texts → rows for scholars | `run_pipeline.py` with a copy of `configs/pair_study.yaml`, then `scripts/deliverables/make_pair_xlsx.py` | [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#text-pair-study-recipe) (step by step) |
 | **Corpus run**: all Derge texts against each other → the platform's layers | `scripts/corpus_run/run_corpus.sh ROOT` | its header; [SEMANTIC_PIPELINE.md](SEMANTIC_PIPELINE.md#the-two-kinds-of-run) |
-| **Sanskrit pair run** | `sanskrit/run_jr.py`, `sanskrit/run_v4.py` (outputs go to `$PARALLELS_OUT_ROOT`) | [sanskrit/README.md](sanskrit/README.md) |
+| **Sanskrit pair run** | `sanskrit/pipeline.py sanskrit/sets/<set>.yaml` (outputs go to `$PARALLELS_OUT_ROOT`) | [sanskrit/README.md](sanskrit/README.md) |
 
 ## Settings
 
