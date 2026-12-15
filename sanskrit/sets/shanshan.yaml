@@ -3,8 +3,8 @@
 # make_sources_xlsx.py) runs on the by-sūtra e-texts in raw/by_sutra_2026-12-02.
 title: "Grammatical and Abhidharma texts"
 raw: shanshan_texts_2026-10-20/raw
-out: skt_unified_2026-12-10/shanshan
-date: "2026-12-10"
+out: skt_unified_2026-12-15/shanshan
+date: "2026-12-15"
 texts:
   KV:   {key: kv_shj,   file: KV_kasika.txt,          reader: kv,   group: G, title: "Kāśikāvṛtti"}
   MBh:  {key: mbh_shj,  file: MBh_mahabhashya.txt,    reader: mbh,  group: G, title: "Mahābhāṣya"}
@@ -16,7 +16,7 @@ texts:
   AKVy: {key: akvy_shj, file: AKVy_sphutartha.txt,    reader: akvy, group: A, title: "Sphuṭārthā"}
   TA:   {key: ta_shj,   file: TA_tattvartha_ch1.txt,  reader: ta,   group: A, title: "Tattvārthā ch. 1"}
 match:
-  embed_cache: ["data:skt_v4_rerun_2026-12-01/shanshan/match/emb"]
+  embed_cache: ["out:skt_unified_2026-12-10/shanshan/match/emb", "data:skt_v4_rerun_2026-12-01/shanshan/match/emb"]
 workbook:
   # what is known to be earlier than what (S. Jia, 2 Dec 2026: Mahābhāṣya < Kāśikā < Nyāsa <
   # Padamañjarī; a commentary after its root text).  Texts in no common chain are not ordered.
@@ -30,6 +30,10 @@ workbook:
     - {file: Abhidharma_parallels, title: "Abhidharma texts: parallels", groups: [A, A]}
     - {file: Grammar_x_Abhidharma_parallels, title: "Grammatical × Abhidharma texts: parallels",
        groups: [G, A]}
+labels:
+  returns:      # her marks are on the 'Sources' sheet: carried by the sources stage
+    - {file: "data:scholar_returns_2026-12-15/Grammar_x_Abhidharma_parallels_v5_2026-12-14_SSJ (Shanshan 2026-12-14, converted from Numbers).xlsx",
+       tag: "14 Dec"}
 sources:
   # the Abhidharma texts searched against the six grammatical texts cut by sūtra
   # (Aṣṭādhyāyī, Vārttika, Mahābhāṣya, Kāśikā, Nyāsa, Padamañjarī), S. Jia 2 Dec 2026

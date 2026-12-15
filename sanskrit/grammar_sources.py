@@ -64,18 +64,54 @@ def word_keys(word):
     return [s for s in SYL.findall(norm_for_match(word)) if s]
 
 
-def syllabify(words):
+LONG = {"a": "ā", "ā": "ā", "i": "ī", "ī": "ī", "u": "ū", "ū": "ū"}
+SHORT = str.maketrans("āīū", "aiu")
+
+
+class Hiatus(str):
+    """A syllable in which two like vowels left in hiatus were joined ('ca ayam' -> 'cā'):
+    it equals the syllable with the short vowel as well as the one with the long vowel, so
+    it matches a text that writes the sandhi ('cāyam') and one in which the first word is
+    followed by something else ('nanu ca | …')."""
+    __slots__ = ()
+
+    def __eq__(self, other):
+        return isinstance(other, str) and self.translate(SHORT) == other.translate(SHORT)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    __hash__ = str.__hash__
+
+
+def syllabify(words, breaks=()):
     """Syllables of the joined matching key of `words` (word division and sandhi
-    joining do not matter: 'ḍaj abahu' = 'ḍajabahu') -> (syllables, word index of each)."""
+    joining do not matter: 'ḍaj abahu' = 'ḍajabahu') -> (syllables, word index of each).
+    `breaks`: indexes of the words that begin a new sentence (unit)."""
     keys = [norm_for_match(w) for w in words]
-    owner, joined = [], ""
+    owner, joined, sites = [], "", set()
     for k, key in enumerate(keys):
+        # two like vowels left in hiatus inside a sentence are one long vowel: the Kāśikā
+        # e-text writes its citations word by word ('saptamī iti yogavibhāgāt samāsaḥ', K on
+        # A 6.3.18), the Sphuṭārthā has 'saptamīti yogavibhāgād' (S. Jia, 14 Dec. 2026: K was
+        # not found).  Only where the word before really ends in that vowel (not -aḥ, whose
+        # visarga the key drops, not a diphthong, not before punctuation) and never across a
+        # sentence end: 'vartamānavad vā | āśaṃsāyāṃ bhūtavac ca' are two sūtras.
+        prev, cur = (words[k - 1].lower() if k else ""), words[k].lower()
+        if (joined and key and k not in breaks and prev and LONG.get(prev[-1])
+                and LONG[prev[-1]] == LONG.get(cur[0]) and joined[-1] == prev[-1]
+                and key[0] == cur[0] and prev[-2:] not in ("ai", "au")
+                and cur[:2] not in ("ai", "au")):
+            joined = joined[:-1] + LONG[key[0]]
+            sites.add(len(joined) - 1)
+            key = key[1:]
         joined += key
         owner += [k] * len(key)
     syl, of = [], []
     for m in SYL.finditer(joined):
         if m.group(0):
-            syl.append(m.group(0))
+            g = m.group(0)
+            syl.append(Hiatus(g) if any(m.start() <= p < m.end() for p in sites) else g)
             of.append(owner[m.start()])
     return syl, of
 
@@ -323,7 +359,7 @@ def load_grammar():
     secs = load_A() + load_V() + load_units("M", "mbh_shj") + load_units("K", "kv_shj") \
         + load_by_sutra("N", "Nyasa_by_Sutra.txt") + load_by_sutra("P", "Padamanjari_by_Sutra.txt")
     for s in secs:
-        s["syl"], s["tok_of"] = syllabify(s["toks"])
+        s["syl"], s["tok_of"] = syllabify(s["toks"], {e + 1 for e in s["ends"]})
         s["wsyl"] = word_syllables(s["tok_of"])
     return secs
 
@@ -354,7 +390,8 @@ def abhi_stream(fid):
     key, _ = ABHI[fid]
     meta = json.load(open(os.path.join(EMB, key + "_meta.json")))
     toks = [(w, ui) for ui, u in enumerate(meta) for w in u["text"].split()]
-    syl, tok_of = syllabify([w for w, _ in toks])
+    syl, tok_of = syllabify([w for w, _ in toks], {k for k in range(1, len(toks))
+                                                   if toks[k][1] != toks[k - 1][1]})
     unit_of = [toks[t][1] for t in tok_of]
     return meta, syl, unit_of, tok_of, toks
 
@@ -402,7 +439,7 @@ def search(fid, secs, idx):
             e0, e1, f0, f1 = (i0 + e[0], i0 + e[1], k0 + e[2], k0 + e[3]) if e \
                 else (i0, i1, k0, k1)
             t0, t1 = matched_words(e0, e1, tok_of, a_wsyl)
-            cut = sentence_cut(t0, t1, toks, lambda w: a_wsyl[w][1] >= 4 and sum(
+            cut = sentence_cut(t0, t1, toks, lambda w: w in a_wsyl and a_wsyl[w][1] >= 4 and sum(
                 e0 <= k < e1 for k in range(a_wsyl[w][0], sum(a_wsyl[w]))) >= a_wsyl[w][1] - 1)
             if cut:
                 # one word of the neighbouring Abhidharma sentence ("… tyāgakāraṇāni

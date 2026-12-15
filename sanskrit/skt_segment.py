@@ -26,8 +26,12 @@ sets:
   5. Line-layout files: a title (one compound, or "iti" + one; >= 5 syllables alone between
      blank lines, >= 7 when it opens a paragraph before its first daṇḍa) or a chapter
      heading is a heading (shown, not matched): "cetaḥsthirīkaraṇam |", "upasaṃhāraḥ".
-  6. A matched unit (7-25 syllables, verses whole: matcher_units.py) never crosses a
-     section: a blank line, a heading, a sūtra, a commentary section.
+  6. A matched unit is the editor's sentence (matcher_units.py, 15 Dec 2026: H. Isaacson
+     reported units cut inside a sentence and joined across its end):
+     only a sentence of more than `units.max_syl` syllables is divided, at clause cues, into
+     parts of about equal length; a whole sentence under `units.min_syl` joins the next
+     whole sentence; verses whole.  A unit never crosses a section: a blank line, a
+     heading, a sūtra, a commentary section.
 
 Writes <out>/run/<key>_segments.json, _atomic_units.json, _matcher_units.json.
 """
@@ -48,9 +52,12 @@ DASH = "---"
 TRAIL = re.compile(r"^(?:iti|ity)\b")
 
 
-def configure(seg):
-    """Engine switches from the set's `segmentation:` block (defaults in skt_config.py)."""
+def configure(seg, units=None):
+    """Engine switches from the set's `segmentation:` and `units:` blocks (defaults in
+    skt_config.py)."""
     R.install_patterns()
+    if units:
+        matcher_units.MIN_SYL, matcher_units.MAX_SYL = units["min_syl"], units["max_syl"]
     ch.FALLBACK = True
     ch.LONG_PROSE = seg["long_prose_words"]
     ch.FULLSTOP_CUT = seg["full_stop_cut"]
@@ -233,7 +240,7 @@ def write(fid, spec, rows, run_dir):
 
 
 def run(cfg, only=None):
-    configure(cfg["segmentation"])
+    configure(cfg["segmentation"], cfg["units"])
     run_dir = os.path.join(cfg["root"], "run")
     os.makedirs(run_dir, exist_ok=True)
     fids = [f for f in cfg["texts"] if not only or f in only]

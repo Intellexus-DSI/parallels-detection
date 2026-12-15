@@ -155,6 +155,8 @@ def stage_sources(cfg):
     out = book.replace(".xlsx", "_sources.xlsx")
     sys.argv = ["make_sources_xlsx.py", "--hits", hits, "--out", out]
     ms.main()
+    import skt_labels                       # marks on a returned 'Sources' sheet
+    skt_labels.run(cfg, targets=[out], only=("sources",))
 
 
 def main():

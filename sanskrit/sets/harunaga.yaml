@@ -3,8 +3,8 @@
 # unified rules on the same files.
 title: "Jñānaśrīmitra and Ratnākaraśānti"
 raw: harunaga_texts_2026-11-10/raw
-out: skt_unified_2026-12-10/harunaga
-date: "2026-12-10"
+out: skt_unified_2026-12-15/harunaga
+date: "2026-12-15"
 reader: lines
 texts:
   JSS: {key: j_sakarasiddhi,         file: J_Sa_ka_rasiddhi_IAST.txt,           title: "Sākārasiddhi (Jñānaśrīmitra)"}
@@ -12,4 +12,17 @@ texts:
   RPU: {key: r_prajnaparamitopadesa, file: R_Prajn_a_pa_ramitopades_a_IAST.txt, title: "Prajñāpāramitopadeśa (Ratnākaraśānti)"}
   RMV: {key: r_muktavali,            file: R_Mukta_vali__IAST.txt,              title: "Muktāvalī Hevajrapañjikā (Ratnākaraśānti)", short: "Muktāvalī"}
 match:
-  embed_cache: ["data:harunaga_texts_2026-11-10/jr_run/emb"]
+  embed_cache: ["data:harunaga_texts_2026-11-10/jr_run/emb", "data:harunaga_texts_2026-11-10/within_run/emb"]
+workbook:
+  books:
+    - {file: JR_parallels, title: "Jñānaśrīmitra × Ratnākaraśānti: parallels",
+       pairs: [[JSS, RPU], [JSS, RMV], [JSG, RPU], [JSG, RMV]]}
+    - {file: JJ_RR_parallels, title: "Within Jñānaśrīmitra, within Ratnākaraśānti: parallels",
+       pairs: [[JSS, JSG], [RPU, RMV]]}
+  notes:
+    - ["Units", "Following Harunaga Isaacson's comments of 15 Dec.: a matched unit is now the whole sentence. Until now prose was matched in pieces of at most 25 syllables, which cut a sentence in two ('apūrvotpattis tu na virudhyate | kevalaṃ …', row 27) and joined the leftover word to the next sentence ('bhrāntiḥ | tato 'sti …', row 1). His comments are carried into this file (comment '(15 Dec)'; 'earlier cut' where the row then showed only part of the sentence)."]
+    - ["Closest both ways", "New column in 'Semantic rows' and 'Semantic pairs': each unit is the other's closest unit in the whole of the other text. On the earlier units this held for the two rows he found good (3 and 25), for the one he found interesting (6), and for one of the nine others. With whole sentences rows 25 and 6 are single pairs (they lie in no zone now) and are marked 'yes'; row 3 is still a row but no longer marked, row 8 is. Three of the rows he found not good (1, 24, 28) are no longer made, and rows 4, 5 and 27 are no longer rows. A hint for where to look first, on few marks."]
+labels:
+  returns:
+    - {file: "data:scholar_returns_2026-12-15/JR_parallels_2026-11-30_some_comments_from_HI (Haru 2026-12-15).xlsx",
+       tag: "15 Dec"}

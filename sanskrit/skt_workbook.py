@@ -4,7 +4,8 @@ One builder for every set: what differs between sets is in the set's YAML (texts
 books, chronology), every method value is a default of skt_config.py.
 
 Sheets: About, Summary, Shared wording (surface score >= floor, default 24), Short overlaps
-(< floor), Repeated wording (wording found in >= 3 places as one entry, the places under it;
+(< floor), Stock formulas (shared wording that is only a formula of scholarly prose,
+skt_stock.py, whatever its score: S. Jia, 14 Dec. 2026), Repeated wording (wording found in >= 3 places as one entry, the places under it;
 with a chronology the one earliest place heads it), Semantic zones, Semantic rows (aligned
 rows in zones), Shared vocabulary (rows the near-quote gates set apart), Semantic pairs
 (strong single pairs outside every zone) and, with `mutual_low`, Weaker pairs (mutual
@@ -32,16 +33,19 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wording_trim import trim_pair  # noqa: E402
+import skt_stock  # noqa: E402
 
 BOLD, WRAP = Font(bold=True), Alignment(wrap_text=True, vertical="top")
 FILL_A, FILL_B = "EAF2FB", "FBEAEA"
+PAIR_CAP = 400          # rows of 'Semantic pairs' (pairs closest both ways are never cut)
 
 
 
 def setup(cfg):
     """Module globals for one set (the builder's functions read them)."""
-    global CFG, TEXTS, TCFG, ROOT, JR, OUTDIR, DATE, STRONG, FLOOR, GROUP, CHAINS, SET_CFG
+    global CFG, TEXTS, TCFG, ROOT, JR, OUTDIR, DATE, STRONG, FLOOR, GROUP, CHAINS, SET_CFG, UCFG
     SET_CFG = cfg
+    UCFG = cfg["units"]
     CFG = cfg["workbook"]
     TCFG = cfg["texts"]
     TEXTS = {fid: (t["key"], t["short"]) for fid, t in TCFG.items()}
@@ -178,8 +182,20 @@ def kind(fid, p0, p1):
     return " / ".join(sorted(ks))
 
 
+def dots(fid, p0, p1, text):
+    """'…' where the text begins or ends inside a sentence: a sentence of more than
+    units.max_syl syllables is matched in parts (matcher_units.py, part "k/n")."""
+    a, b = unit(fid, p0).get("part") or "", unit(fid, p1).get("part") or ""
+    text = str(text)
+    if a and not a.startswith("1/"):
+        text = "… " + text
+    if b and b.split("/")[0] != b.split("/")[1]:
+        text += " …"
+    return text
+
+
 def passage(fid, p0, p1):
-    return " | ".join(META[fid][p - 1]["text"] for p in range(p0, p1 + 1))
+    return dots(fid, p0, p1, " | ".join(META[fid][p - 1]["text"] for p in range(p0, p1 + 1)))
 
 
 def in_book(fa, fb, sel):
@@ -224,7 +240,7 @@ def surface_rows():
             ca, cb = trim_pair(ca, cb)
         occ = ((fa, int(x.tok_a0), int(x.tok_a1), a0, a1), (fb, int(x.tok_b0), int(x.tok_b1), b0, b1)) \
             if pd.notna(x.tok_a0) and pd.notna(x.tok_b0) else None
-        out.append(dict(occ=occ, rep="",
+        out.append(dict(occ=occ, rep="", stock=skt_stock.formula_of(ca, cb),
             score=round(x.sw), a=TEXTS[fa][1], al=lines(fa, a0, a1), aref=ref(fa, a0, a1),
             ak=kind(fa, a0, a1), acore=ca,
             apas=passage(fa, a0, a1), b=TEXTS[fb][1], bl=lines(fb, b0, b1), bref=ref(fb, b0, b1),
@@ -342,26 +358,67 @@ def aligned(path):
         nb = int(x.span_b) if "span_b" in d and pd.notna(x.span_b) else 1
         out.append(dict(zone=x.zone_id, sim=round(float(x.similarity), 3),
                         a=TEXTS[fa][1], al=lines(fa, pa, pa + na - 1), aref=ref(fa, pa, pa + na - 1),
-                        ak=kind(fa, pa, pa + na - 1), at=x.parallel_a,
+                        ak=kind(fa, pa, pa + na - 1), at=dots(fa, pa, pa + na - 1, x.parallel_a),
                         b=TEXTS[fb][1], bl=lines(fb, pb, pb + nb - 1),
-                        bref=ref(fb, pb, pb + nb - 1), bk=kind(fb, pb, pb + nb - 1), bt=x.parallel_b,
+                        bref=ref(fb, pb, pb + nb - 1), bk=kind(fb, pb, pb + nb - 1),
+                        bt=dots(fb, pb, pb + nb - 1, x.parallel_b), mutual="",
                         gate=x.get("gate_detail", "") if pd.notna(x.get("gate_detail", "")) else "",
                         pair=(fa, fb), pa=pa, pb=pb, na=na, nb=nb))
     out.sort(key=lambda r: (r["zone"], r["pa"]))
     return out
 
 
+def mark_mutual(rows, chunk=256):
+    """r["mutual"] = "yes" when a unit of side A and a unit of side B of the row are each
+    other's closest unit in the other text (cosine of the unit embeddings over ALL units of
+    the two texts, not only the detected pairs).  H. Isaacson's 12 marks on J x R 'Semantic
+    rows' (15 Dec. 2026), on the units of that file: the 2 rows he found good and the 1 he
+    found interesting are all closest both ways, 1 of the 9 others is; similarity itself
+    does not separate them (good .76-.79, not good up to .79).  On whole-sentence units:
+    2 of those 3 (one good row drops to rank 3 / 2), still 1 of the others.  A column, not
+    a filter: 12 marks are few."""
+    import numpy as np
+    emb = {}
+
+    def E(fid):
+        if fid not in emb:
+            emb[fid] = np.load(os.path.join(JR, "emb", TEXTS[fid][0] + ".npy")).astype("float32")
+        return emb[fid]
+
+    def best(src, ids, dst):
+        out = {}
+        for k in range(0, len(ids), chunk):
+            part = ids[k:k + chunk]
+            out.update(zip(part, (E(src)[[i - 1 for i in part]] @ E(dst).T).argmax(1) + 1))
+        return out
+    by = defaultdict(list)
+    for r in rows:
+        by[r["pair"]].append(r)
+    for (fa, fb), rs in by.items():
+        ia = sorted({i for r in rs for i in range(r["pa"], r["pa"] + r["na"])})
+        to_b = best(fa, ia, fb)
+        to_a = best(fb, sorted(set(to_b.values())), fa)
+        for r in rs:
+            r["mutual"] = "yes" if any(
+                r["pb"] <= to_b[i] < r["pb"] + r["nb"] and to_a[to_b[i]] == i
+                for i in range(r["pa"], r["pa"] + r["na"])) else ""
+    return rows
+
+
 def single_pairs(zone_rows, nq_rows, min_sim, per_unit=2):
-    """Ranked semantic pairs (surface-level pairs already removed) that no zone row
-    covers: the strong single correspondences, by similarity."""
+    """Ranked semantic pairs (surface-level pairs already removed) that no zone row shows:
+    the strong single correspondences, by similarity.  A pair is left out only when a row
+    pairs these two units; until 15 Dec. 2026 it was left out when each unit stood in SOME
+    row, which hid a pair that is closest both ways behind two weaker rows (H. Isaacson's
+    'interesting' row 6 of J x R)."""
     d = pd.read_csv(os.path.join(JR, "parallels", "pairs_semantic_ranked.csv"))
     covered = set()
     for r in zone_rows + nq_rows:
         fa, fb = r["pair"]
         for i in range(r["pa"], r["pa"] + r["na"]):
-            covered.add((fa, i))
-        for j in range(r["pb"], r["pb"] + r["nb"]):
-            covered.add((fb, j))
+            for j in range(r["pb"], r["pb"] + r["nb"]):
+                covered.add((fa, i, fb, j))
+                covered.add((fb, j, fa, i))
     d["similarity"] = d.similarity.astype(float)
     # mutual-best tier (2026-12-01, Shanshan's grammar labels): below min_sim, keep a pair
     # only if each side is the other's most similar unit in that text (among detected pairs)
@@ -377,28 +434,36 @@ def single_pairs(zone_rows, nq_rows, min_sim, per_unit=2):
     else:
         d = d[d.similarity >= min_sim]
     d = d.sort_values("similarity", ascending=False)
-    out, seen, uses = [], set(), Counter()
+    cand, seen = [], set()
     for _, x in d.iterrows():
         fa, fb = x.file_id_a, x.file_id_b
         pa, pb = int(x.segment_a_id.rsplit("_", 1)[1]), int(x.segment_b_id.rsplit("_", 1)[1])
-        if (fa, pa) in covered and (fb, pb) in covered:
+        if (fa, pa, fb, pb) in covered or (fa, pa, fb, pb) in seen:
             continue
-        mutual_tier = x.similarity < min_sim
-        if (fa, pa, fb, pb) in seen:
+        seen.add((fa, pa, fb, pb))
+        cand.append(dict(sim=float(x.similarity), band=x.get("band", ""), pair=(fa, fb), pa=pa, pb=pb,
+                         na=1, nb=1, at=x.parallel_a, bt=x.parallel_b, mutual=""))
+    mark_mutual([c for c in cand if c["sim"] >= min_sim])
+    out, uses = [], Counter()
+    for c in cand:
+        (fa, fb), pa, pb = c["pair"], c["pa"], c["pb"]
+        mutual_tier = c["sim"] < min_sim
+        # a hub unit (generic verse) is shown at most twice per other text; a pair that is
+        # closest both ways, or of the mutual-best tier, is one per unit and text anyway
+        if not mutual_tier and not c["mutual"] and \
+                (uses[(fa, pa, fb)] >= per_unit or uses[(fb, pb, fa)] >= per_unit):
             continue
-        if not mutual_tier and (uses[(fa, pa)] >= per_unit or uses[(fb, pb)] >= per_unit):
-            continue                       # a hub unit (generic verse) shown at most twice
-        seen.add((fa, pa, fb, pb))         # (mutual-best pairs need no hub cap: one per unit and text)
         if not mutual_tier:
-            uses[(fa, pa)] += 1
-            uses[(fb, pb)] += 1
-        out.append(dict(sim=round(float(x.similarity), 3), band=x.get("band", ""),
-                        tier=("strong" if float(x.similarity) >= CFG["pair_sim"] else
+            uses[(fa, pa, fb)] += 1
+            uses[(fb, pb, fa)] += 1
+        out.append(dict(sim=round(c["sim"], 3), band=c["band"], mutual=c["mutual"],
+                        tier=("strong" if c["sim"] >= CFG["pair_sim"] else
                               "mutual best" if mutual_tier else "weaker"),
                         pa=pa, pb=pb,
                         a=TEXTS[fa][1], al=lines(fa, pa, pa), aref=ref(fa, pa, pa), ak=kind(fa, pa, pa),
-                        at=x.parallel_a, b=TEXTS[fb][1], bl=lines(fb, pb, pb), bref=ref(fb, pb, pb),
-                        bk=kind(fb, pb, pb), bt=x.parallel_b, pair=(fa, fb)))
+                        at=dots(fa, pa, pa, c["at"]), b=TEXTS[fb][1], bl=lines(fb, pb, pb),
+                        bref=ref(fb, pb, pb), bk=kind(fb, pb, pb), bt=dots(fb, pb, pb, c["bt"]),
+                        pair=(fa, fb)))
     return out
 
 
@@ -472,10 +537,13 @@ def about(title, names, sel, n_single_sim, short=True):
                "unit ever runs across the boundary of a sūtra or of a comment section.")]
     a += [("Method", "The parallel-detection pipeline used for the Tibetan corpus, with the same "
            "settings; only the language-specific parts are Sanskrit (embedding model "
-           "Qwen3-Embedding-8B, syllable and word rules). No language model judges anything. Units: "
-           "prose pieces of 7-25 syllables (cut at clause boundaries, short pieces joined to the "
-           "next, never across a section), every verse whole. The same pipeline and the same "
-           "settings are used for every set of Sanskrit texts."),
+           "Qwen3-Embedding-8B, syllable and word rules). No language model judges anything. What is "
+           f"matched is the editor's sentence, whole: only a sentence of more than {UCFG['max_syl']} "
+           "syllables is divided (into parts of about equal length, at clause boundaries; a text "
+           "shown with '…' begins or ends inside such a sentence), and a sentence of fewer than "
+           f"{UCFG['min_syl']} syllables is read together with the next one. No unit begins in one "
+           "sentence and ends in another, none runs across a section, every verse is whole. The "
+           "same pipeline and the same settings are used for every set of Sanskrit texts."),
           ("Two channels", "Shared wording: runs of the same syllables in both texts (spaces, "
            "punctuation and avagraha ignored, so sandhi and word division do not matter), scored by "
            "local alignment. Similar content: units whose meaning is close, grouped into zones where "
@@ -501,22 +569,39 @@ def about(title, names, sel, n_single_sim, short=True):
                + (" Where the order of the texts is known (" + "; ".join(
                    " < ".join(TEXTS[f][1] for f in c) for c in CHAINS) + "), the earliest place "
                   "is listed first and marked 'earliest'." if CHAINS else ""))]
-    a += [("Short overlaps", f"The same, score < {FLOOR}: mostly short phrases; listed for "
+    a += [("Stock formulas", "Shared wording that consists only of a formula of scholarly prose "
+           "('upasaṃkhyānaṃ kartavyam', 'naiṣa doṣaḥ', 'kiṃ punaḥ kāraṇam' …): set apart here, "
+           "whatever its score, and left out of 'Shared wording', 'Short overlaps' and 'Repeated "
+           "wording'. The formulas are a list that grows from what scholars mark as stock in "
+           f"these workbooks ({len({d for d, _ in skt_stock.formulas()})} so far, column 'Formula'); a "
+           "match counts as a formula when fewer than "
+           f"{skt_stock.MIN_REST_SYL} syllables agree outside the formula, so a formula inside a "
+           "longer shared sentence stays in 'Shared wording'. If a row here is a real parallel, "
+           "or wording elsewhere is a formula that the list lacks, please say so: the list is "
+           "corrected from your marks."),
+          ("Short overlaps", f"The same, score < {FLOOR}: mostly short phrases; listed for "
            "completeness." if short else f"Not included in this workbook: these texts share tens of "
            f"thousands of short phrases (score < {FLOOR}). The Summary still counts them; they are "
            "available on request."),
           ("Semantic zones", "Stretches where two texts run in parallel in content (line ranges, "
            "strength, tier A strongest)."),
           ("Semantic rows", "Pairs of units inside those zones, in order. Not every row is a real "
-           "correspondence: inside a zone the alignment pairs neighbouring units on the same topic."),
+           "correspondence: inside a zone the alignment pairs neighbouring units on the same topic. "
+           "'Closest both ways' = yes: a unit of each side is the other's closest unit in the whole "
+           "of the other text, not only inside the zone. A hint for where to look first; a row "
+           "without it rests more on its neighbours in the zone."),
           ("Shared vocabulary", "Aligned rows set apart because the two sides share much vocabulary "
            "(column 'Check that fired'): often adapted quotations or pratīkas."),
-          ("Semantic pairs", f"Single pairs of units with similarity ≥ {CFG['pair_sim_low']} that lie in "
-           "no zone, strongest first; a unit appears at most twice (generic verses would otherwise "
-           "fill the sheet). Independent works that do not follow one another in order show most of "
-           "their parallels here." + (f" Tier 'strong' = similarity ≥ {n_single_sim}; 'weaker' = "
-           f"{CFG['pair_sim_low']}-{n_single_sim}." if CFG["pair_sim_low"] < n_single_sim else "")
-           + (" The sheet shows the 400 strongest." if CFG.get("mutual_low") is not None else ""))]
+          ("Semantic pairs", f"Single pairs of units with similarity ≥ {CFG['pair_sim_low']} that "
+           "'Semantic rows' does not show, strongest first. Independent works that do not follow "
+           "one another in order show most of their parallels here. 'Closest both ways' = yes: "
+           "each unit is the other's closest unit in the whole of the other text; these are the "
+           "pairs to look at first. Of the others a unit appears at most twice per text (generic "
+           "verses would otherwise fill the sheet)."
+           + (f" Tier 'strong' = similarity ≥ {n_single_sim}; 'weaker' = "
+              f"{CFG['pair_sim_low']}-{n_single_sim}." if CFG["pair_sim_low"] < n_single_sim else "")
+           + f" The sheet shows every pair that is closest both ways and, up to {PAIR_CAP} rows, "
+           "the strongest of the others.")]
     if mutual_on(sel):
         a += [("Weaker pairs (mutual best)",
                f"Pairs below that ({CFG['mutual_low']}-{n_single_sim}) that lie in no zone, kept "
@@ -548,6 +633,8 @@ def about(title, names, sel, n_single_sim, short=True):
 def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
     keep = lambda xs: [x for x in xs if in_book(x["pair"][0], x["pair"][1], sel)]
     surf, rows, nq, single = keep(surf_all), keep(rows_all), keep(nq_all), keep(single_all)
+    stock = [x for x in surf if x["stock"]]          # formulas: a sheet of their own
+    surf = [x for x in surf if not x["stock"]]
     zones = pd.read_csv(os.path.join(JR, "zones", "zones.csv")) \
         if os.path.exists(os.path.join(JR, "zones", "zones.csv")) else pd.DataFrame()
     rows_per_zone = Counter(r["zone"] for r in rows)
@@ -584,13 +671,15 @@ def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
                      sum(1 for r in rows if set(r["pair"]) == set(p)),
                      sum(1 for r in nq if set(r["pair"]) == set(p)),
                      sum(1 for r in strong_single if set(r["pair"]) == set(p))]
-                    + ([sum(1 for r in mutual if set(r["pair"]) == set(p))] if has_mutual else []))
+                    + ([sum(1 for r in mutual if set(r["pair"]) == set(p))] if has_mutual else [])
+                    + [sum(1 for x in stock if set(x["pair"]) == set(p))])
     write_sheet(wb, "Summary", ["Text A", "Text B", f"Shared wording (score ≥ {FLOOR})",
                                 "of which passages (≥ 80)", f"Short overlaps (< {FLOOR})",
                                 "Semantic zones", "Semantic rows", "Shared-vocabulary rows",
                                 "Semantic pairs outside zones"]
-                + (["Weaker pairs, mutual best"] if has_mutual else []),
-                summ, [24, 24, 14, 14, 12, 10, 10, 12, 12, 12], label_cols=False)
+                + (["Weaker pairs, mutual best"] if has_mutual else [])
+                + ["Stock formulas (set apart)"],
+                summ, [24, 24, 14, 14, 12, 10, 10, 12, 12, 12, 12], label_cols=False)
 
     hdr = ["#", "Score", "Text A", "Lines", "Ref", "Kind", "Matched wording", "Passage",
            "Text B", "Lines", "Ref", "Kind", "Matched wording", "Passage", "Same wording also in"] \
@@ -605,6 +694,10 @@ def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
                                   x["bpas"], x["also"]] + ([x["rep"]] if CFG["repeated_min_places"] else [])
                                  for i, x in enumerate(selr, 1)],
                     wid, fills, label_cols=lab)
+    write_sheet(wb, "Stock formulas", hdr[:15] + ["Formula"],
+                [[i, x["score"], x["a"], x["al"], x["aref"], x["ak"], x["acore"], x["apas"], x["b"],
+                  x["bl"], x["bref"], x["bk"], x["bcore"], x["bpas"], x["also"], x["stock"]]
+                 for i, x in enumerate(stock, 1)], wid[:15] + [28], fills)
     if CFG["repeated_min_places"]:
         rrows, sub = [], []
         for n, e in enumerate(repeated, 1):
@@ -645,11 +738,11 @@ def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
                 zr, [18, 6, 9, 6, 22, 14, 22, 14], label_cols=False)
 
     rhdr = ["#", "Zone", "Similarity", "Text A", "Lines", "Ref", "Kind", "Text",
-            "Text B", "Lines", "Ref", "Kind", "Text"]
-    rwid = [5, 16, 9, 16, 9, 16, 9, 55, 16, 9, 16, 9, 55]
+            "Text B", "Lines", "Ref", "Kind", "Text", "Closest both ways"]
+    rwid = [5, 16, 9, 16, 9, 16, 9, 55, 16, 9, 16, 9, 55, 9]
     rf = [(c, FILL_A) for c in range(4, 9)] + [(c, FILL_B) for c in range(9, 14)]
     mk = lambda i, r: [i, r["zone"], r["sim"], r["a"], r["al"], r["aref"], r["ak"], r["at"],
-                       r["b"], r["bl"], r["bref"], r["bk"], r["bt"]]
+                       r["b"], r["bl"], r["bref"], r["bk"], r["bt"], r["mutual"]]
     write_sheet(wb, "Semantic rows", rhdr, [mk(i, r) for i, r in enumerate(rows, 1)], rwid, rf)
     write_sheet(wb, "Shared vocabulary", rhdr + ["Check that fired"],
                 [mk(i, r) + [r["gate"]] for i, r in enumerate(nq, 1)], rwid + [16], rf)
@@ -657,9 +750,14 @@ def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
             "Text B", "Lines", "Ref", "Kind", "Text"]
     pwid = [5, 8, 9, 16, 9, 16, 9, 55, 16, 9, 16, 9, 55]
     pf = [(c, FILL_A) for c in range(4, 9)] + [(c, FILL_B) for c in range(9, 14)]
-    write_sheet(wb, "Semantic pairs", phdr,
+    # the sheet holds every pair that is closest both ways and the strongest of the others
+    n_yes = sum(1 for r in strong_single if r["mutual"])
+    others = [r for r in strong_single if not r["mutual"]][:max(0, PAIR_CAP - n_yes)]
+    shown = sorted([r for r in strong_single if r["mutual"]] + others, key=lambda r: -r["sim"])
+    write_sheet(wb, "Semantic pairs", phdr + ["Closest both ways"],
                 [[i, r["tier"], r["sim"], r["a"], r["al"], r["aref"], r["ak"], r["at"], r["b"], r["bl"],
-                  r["bref"], r["bk"], r["bt"]] for i, r in enumerate(strong_single[:400], 1)], pwid, pf)
+                  r["bref"], r["bk"], r["bt"], r["mutual"]] for i, r in enumerate(shown, 1)],
+                pwid + [9], pf)
     if has_mutual:
         write_sheet(wb, "Weaker pairs (mutual best)", phdr,
                     [[i, r["tier"], r["sim"], r["a"], r["al"], r["aref"], r["ak"], r["at"], r["b"],
@@ -669,8 +767,10 @@ def build(fname, title, sel, short, surf_all, rows_all, nq_all, single_all):
     wb.save(out)
     tot = [sum(r[k] for r in summ) for k in range(2, 9)] + \
         [sum(r[9] for r in summ) if has_mutual else 0]
+    n_mut = sum(1 for r in rows if r["mutual"])
     print(f"{out}\n  shared≥{FLOOR} {tot[0]} (passages {tot[1]}), short {tot[2]}, zones {tot[3]}, "
-          f"rows {tot[4]}, shared-vocab {tot[5]}, single pairs {tot[6]} (sheet capped at 400)"
+          f"rows {tot[4]} (closest both ways {n_mut}), shared-vocab {tot[5]}, stock formulas "
+          f"{len(stock)}, single pairs {tot[6]} (closest both ways {n_yes}; sheet shows {len(shown)})"
           + (f", mutual-best weaker {tot[7]}" if has_mutual else "")
           + (f", repeated-wording entries {len(repeated)}" if CFG["repeated_min_places"] else ""), flush=True)
     return out
@@ -702,8 +802,8 @@ def run(cfg):
     SURF = pd.read_csv(os.path.join(JR, "parallels", "surface_matches.csv"))
     INFERRED = infer_refs()
     surf = surface_rows()
-    rows = aligned(os.path.join(JR, "zones", "aligned_refined.csv"))
-    nq = aligned(os.path.join(JR, "zones", "aligned_refined_near_quote.csv"))
+    rows = mark_mutual(aligned(os.path.join(JR, "zones", "aligned_refined.csv")))
+    nq = mark_mutual(aligned(os.path.join(JR, "zones", "aligned_refined_near_quote.csv")))
     single = single_pairs(rows, nq, CFG["pair_sim_low"])
     return [build(f, title, sel, short, surf, rows, nq, single) for f, title, sel, short in books(cfg)]
 

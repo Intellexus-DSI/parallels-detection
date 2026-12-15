@@ -45,9 +45,10 @@ from akbh_karikas import karika_of_line  # noqa: E402
 from grammar_sources import (ABHI, EDGE_STOP, EMB, GRAMMAR, RANK, RAW, RUN,  # noqa: E402
                              clean_commentary, syllabify)
 from normalise import norm_for_match  # noqa: E402
+import skt_stock  # noqa: E402
 
 DATE = "2026-12-09"         # date of the sources search (hits folder)
-VERSION, OUT_DATE = "v9", "2026-12-09"
+VERSION, OUT_DATE = "v10", "2026-12-15"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
 HITS = os.path.join(RUN, "shanshan", f"sources_{DATE}")
 OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
@@ -409,6 +410,7 @@ def semantic_pairs_sheet(wb, src):
     sim = H.index("Similarity")
     la, lb = H.index("Lines"), H.index("Lines", ra)
     ka, kb = H.index("Kind"), H.index("Kind", ra)
+    cb = H.index("Closest both ways") if "Closest both ways" in H else None
     groups = defaultdict(list)
     for r in rows[1:]:
         if r[ta] in ABHI_NAMES:
@@ -419,26 +421,27 @@ def semantic_pairs_sheet(wb, src):
             ab = (r[tb], r[lb], akbh_ref(r[lb], r[rb]) if r[tb] == ABHI["AKBh"][1] else r[rb],
                   r[kb], r[xb])
             gr = (r[ta], r[la], fix_ref(r[ta], r[ra], r[xa]), r[ka], r[xa])
-        groups[ab].append((gr, r[sim], r[H.index("Tier")]))
+        groups[ab].append((gr, r[sim], r[H.index("Tier")], r[cb] if cb is not None else ""))
     order = sorted(groups, key=lambda ab: (list(ABHI_NAMES).index(ab[0]),
                                            int(str(ab[1]).split("-")[0]) if ab[1] else 0))
     hdr = ["Group", "Layer", "Tier", "Similarity", "Abhidharma text", "Lines", "Ref", "Kind",
-           "Text", "Grammatical text", "Lines", "Ref", "Kind", "Text"]
-    ws = new_sheet(wb, "Semantic pairs", hdr, [6, 9, 7, 8, 14, 8, 11, 8, 45, 13, 8, 16, 8, 45])
+           "Text", "Grammatical text", "Lines", "Ref", "Kind", "Text", "Closest both ways"]
+    ws = new_sheet(wb, "Semantic pairs", hdr, [6, 9, 7, 8, 14, 8, 11, 8, 45, 13, 8, 16, 8, 45, 9])
     n = 2
     for g, ab in enumerate(order, 1):
         mem = sorted(groups[ab], key=lambda x: (RANK[CODE_OF[x[0][0]]], -float(x[1])))
-        for k, (gr, s, tier) in enumerate(mem):
+        for k, (gr, s, tier, both) in enumerate(mem):
             gref = gr[2]
             if SUTRA_RE.fullmatch(str(gref or "")):
                 gref = f"on A {gref}"
             if k == 0:
-                put(ws, n, [g, "main", tier, s, *ab, gr[0], gr[1], gref, gr[3], gr[4], "", "", ""],
+                put(ws, n, [g, "main", tier, s, *ab, gr[0], gr[1], gref, gr[3], gr[4], both or "",
+                            "", "", ""],
                     fills=[(c, FILL_ABHI) for c in range(5, 10)]
                     + [(c, FILL_MAIN) for c in range(10, 15)])
             else:
                 put(ws, n, [g, "also in", tier, s, "", "", "", "", "", gr[0], gr[1], gref,
-                            gr[3], gr[4]], sub=True)
+                            gr[3], gr[4], both or ""], sub=True)
             n += 1
     add_validation(ws, len(hdr) + 3, n - 1)
     ws.auto_filter.ref = f"A1:{col(len(hdr) + 3)}{n - 1}"
@@ -446,6 +449,23 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v10, 15 Dec 2026)",
+     "Following Shanshan Jia's marks of 14 Dec. 2026 on the first 22 entries of 'Sources' (11 "
+     "worth showing, 11 not). Ten of the 11 not worth showing she calls stock phrases or "
+     "common expressions ('upasaṃkhyānaṃ kartavyam', 'prasaṅgo na bhavati', 'naiṣa doṣaḥ | idaṃ "
+     "tāvad ayaṃ praṣṭavyaḥ', 'idam ayuktaṃ vartate | kim atrāyuktam', 'kiṃ punaḥ kāraṇam', "
+     "'pākṣika eṣa doṣaḥ' …); in the eleventh (entry 16, 'not relevant') the texts share only "
+     "'iti na vaktavyam'. Neither the score nor the number of places "
+     "tells them from the entries worth showing (scores 14-24 against 14-33; 'vaktavyam … "
+     "katham anucyamānaṃ gamyate' stands in 39 places and is worth showing), so these "
+     "formulas are now a list (the same list for every set of Sanskrit texts), and a match "
+     f"in which fewer than {skt_stock.MIN_REST_SYL} syllables agree outside those formulas is "
+     "no longer a source. A formula inside a longer shared sentence still counts. In the "
+     "other sheets such matches are set apart in 'Stock formulas'. Please mark further "
+     "formulas as you meet them ('stock phrase' in the comment is enough): the list grows "
+     "from your marks. Her marks are carried into this file by content (comment '(14 Dec)'). "
+     "The matched units are now whole sentences (see 'Method'), so entry numbers and some "
+     "passages differ from the earlier files."),
     ("What changed (v9, 9 Dec 2026)",
      "Following Shanshan Jia's notes of 5 and 8 Dec. 2026. (1) Abhidharmakośabhāṣya, 'Ref': "
      "the bhāṣya is now numbered by the kārikā it belongs to, 'on k. 3.100', from the first "
@@ -545,7 +565,15 @@ def main():
         hits.append(r)
     n_all = len(hits)
     hits = [h for h in hits if not thin(h)]
-    print(f"[hits] {n_all}, {n_all - len(hits)} one-word stock matches dropped")
+    n_thin = n_all - len(hits)
+    # a match that is only a stock formula of scholarly prose is not a source (S. Jia, 14 Dec.
+    # 2026: 'upasaṃkhyānaṃ kartavyam', 'naiṣa doṣaḥ | idaṃ tāvad ayaṃ praṣṭavyaḥ' ...; skt_stock.py)
+    for h in hits:
+        h["stock"] = skt_stock.formula_of(h["abhi_wording"], h["gram_wording"])
+    stock = [h for h in hits if h["stock"]]
+    hits = [h for h in hits if not h["stock"]]
+    print(f"[hits] {n_all}, {n_thin} one-word stock matches dropped, {len(stock)} formula "
+          f"matches dropped ({len({h['stock'] for h in stock})} formulas)")
     src = load_workbook(SRC)
     wb = Workbook()
     wb.remove(wb.active)
@@ -563,12 +591,14 @@ def main():
         for c in row:
             c.alignment = WRAP
     about["A1"].font = Font(bold=True, size=13)
-    for cell in ("A3", "A4", "A5", "A6", "A7", "A9"):
-        about[cell].font = BOLD
+    for k, r in enumerate(ABOUT_NEW, 3):
+        if r[0].strip():
+            about[f"A{k}"].font = BOLD
     copy_sheet(wb, src["Summary"])
     kept = sources_sheet(wb, hits, load_abhi(), a_text)
     copy_sheet(wb, src["Shared wording"], drop_labels=True)
-    for t in ("Short overlaps", "Semantic zones", "Semantic rows", "Shared vocabulary"):
+    for t in ("Short overlaps", "Stock formulas", "Semantic zones", "Semantic rows",
+              "Shared vocabulary"):
         if t in src.sheetnames:
             copy_sheet(wb, src[t])
     ng, npairs = semantic_pairs_sheet(wb, src["Semantic pairs"])

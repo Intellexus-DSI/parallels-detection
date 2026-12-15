@@ -71,12 +71,17 @@ scholar).
    (`metre.py`), and in a file whose numbers mark verses an unscanned numbered span is a verse
    too (`convert_harunaga.numbers_mark_verses`: the Muktāvalī numbers prose, so not there);
    citation frames shown with the passage they introduce and not matched; sūtra rows,
-   sūtra quotations and pratīkas; titles; matched units of 7-25 syllables
-   (`matcher_units.py`), verses whole, never across a section.
+   sūtra quotations and pratīkas; titles. The matched unit (`matcher_units.py`) is the
+   editor's sentence, whole: only a sentence over `units.max_syl` (60) syllables is divided
+   (balanced parts at clause cues, shown with '…'), a sentence under `units.min_syl` (7)
+   joins the next whole sentence; verses whole, never across a section. (Until 15 Dec. 2026
+   the Tibetan 7-25 syllable rule: it cut half the prose sentences and joined leftovers to
+   the next sentence, H. Isaacson's comments on J × R rows 1 and 27.)
    Readers (`skt_readers.py`): `lines` (pāda-line files: Harunaga's, Yadi's; cleaning steps
    in the YAML), `kv mbh ny pm akbh akvy ta` (Shanshan's grammatical and Abhidharma
-   e-texts). `convert_harunaga.py` keeps its v4 defaults, so on its own it still reproduces
-   the segmentation agreed with H. Isaacson; the unified switches are set by `skt_segment`.
+   e-texts). `convert_harunaga.py` keeps its v4 defaults for the ROWS (the segmentation
+   agreed with H. Isaacson); the unified switches are set by `skt_segment`, and the matcher
+   units follow `units:` whoever calls.
    Tests: `python -m pytest -q sanskrit/tests`.
 2. **match** (`match:embed,post` runs a subset): the stages of `run_jr.py` with the set's
    texts and pairs (`all` by default).
@@ -90,19 +95,30 @@ scholar).
    | rank | `scripts/post/fast_pair_rank.py` | stock list `sanskrit_stock_phrases.txt` |
    | post | `skt_post.py` | repo zones → align → refine → re-cut → surface rule → near-quote split, with Sanskrit gates from `skt_lex.py`; `--device cpu` when no GPU is given |
 3. **workbook** (`skt_workbook.py`): About, Summary, Shared wording (score ≥ 24: Y. Qu's labels
-   of 10 Dec. 2026, all 21 rows ≥ 24 Q, 1 of 18 below), Short overlaps, Repeated wording
+   of 10 Dec. 2026, all 21 rows ≥ 24 Q, 1 of 18 below), Short overlaps, Stock formulas
+   (shared wording that is only a formula of scholarly prose, whatever its score:
+   `skt_stock.py` with the list `sanskrit_stock_formulas.txt`, which grows from scholars'
+   marks as the Tibetan stock-phrase list does; S. Jia, 14 Dec. 2026), Repeated wording
    (wording in ≥ 3 places as one entry, places folded under it; with a chronology the
    earliest place heads it), Semantic zones / rows, Shared vocabulary, Semantic pairs,
-   Weaker pairs (mutual best, with `mutual_low`). 'Matched wording' is trimmed to exactly
+   Weaker pairs (mutual best, with `mutual_low`). Semantic rows and Semantic pairs carry
+   'Closest both ways' (each unit is the other's closest in the whole of the other text:
+   the rows to look at first, H. Isaacson's comments of 15 Dec. 2026). 'Matched wording' is trimmed to exactly
    agreeing syllables (`wording_trim.py`, S. Jia's notes of 5/8 Dec.); scores are untrimmed.
    Notes for one delivery ("This version") are `workbook.notes` in the YAML.
 4. **labels** (`skt_labels.py`): marks in a returned workbook (any earlier version) are found
-   again by content (texts + matched wording / unit texts) and copied in, with the return's
-   tag in the comment; unfound marks are listed in `<out>/compare/labels_<tag>.csv`.
+   again by content (texts + matched wording / unit texts; a semantic row whose units were
+   cut differently by containment, marked 'earlier cut') and copied in, with the return's
+   tag in the comment; unfound marks are listed in `<out>/compare/labels_<tag>.csv`. A
+   return needs only a Comment column. Marks on a 'Sources' sheet are carried by the
+   sources stage (`labels_<tag>_sources.csv`). Returned files are kept under
+   `$PARALLELS_DATA_ROOT/scholar_returns_<date>/` (a Numbers file converted to xlsx).
 5. **sources** (only with a `sources:` block, Shanshan's set): `grammar_sources.py` searches
    the Abhidharma units against the grammatical texts cut by sūtra (ṅ/ṃ/m folded: the only
-   place the nasal fold is used), `make_sources_xlsx.py` adds the oldest-source 'Sources'
-   sheet to the Grammar × Abhidharma workbook.
+   place the nasal fold is used; like vowels left in hiatus inside a sentence are one
+   vowel that matches both its short and its long form, so 'saptamī iti' = 'saptamīti'),
+   `make_sources_xlsx.py` adds the oldest-source 'Sources' sheet to the Grammar ×
+   Abhidharma workbook; matches that are only a stock formula are dropped (`skt_stock.py`).
 
 Outputs: `$PARALLELS_OUT_ROOT/<out>/{run,match,deliverables,compare}` (`out:` in the YAML).
 `compare_labels.py` and `make_seg_xlsx.py` still read the delivered v4 runs (label history

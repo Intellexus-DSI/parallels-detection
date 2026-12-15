@@ -1,0 +1,44 @@
+# Stock formulas of śāstra prose (IAST). Used by skt_stock.py on the SHARED-WORDING channel:
+# when the wording two passages share is nothing but formulas of this list (fewer than 6
+# other syllables agree), the match is a formula, not a parallel, and is listed on the
+# 'Stock formulas' sheet instead of 'Shared wording' / 'Sources'. Two formulas in a row count
+# too ("naiṣa doṣaḥ | idaṃ tāvad ayaṃ praṣṭavyaḥ": S. Jia, "two stock sentences that happen to
+# occur consecutively"). Matching is exact on a spelling-neutral key: word division, sandhi
+# joins, nasal spelling, visarga, final -o / -aḥ and voiced / unvoiced stops do not count
+# ("idam tāvat ayam" = "idaṃ tāvad ayaṃ"). A sandhi that changes a vowel must be written out
+# as a second form after " = " ("naiṣa doṣaḥ = na eṣa doṣaḥ"); a formula may be a stem
+# ("yathāyogaṃ veditavya" for -m / -āḥ / -ā).
+#
+# How to add: when a scholar marks a shared-wording row as a stock phrase / common expression,
+# append the formula itself (without the variable word in front: "upasaṃkhyānaṃ kartavyam",
+# not "śākapārthivādīnām upasaṃkhyānaṃ kartavyam"), with the source and date in a comment.
+# This list is NOT the ranker's list (sanskrit_stock_phrases.txt, a penalty on semantic
+# pairs); skt_stock.py reads both.
+#
+# S. Jia, 14 Dec 2026, Grammar × Abhidharma 'Sources' v5, marked N / not worth showing with
+# the comment "stock phrase", "common expression", "stock expression" or "two stock sentences
+# that happen to occur consecutively" (entries 1, 2, 3, 4, 5, 6, 8, 9, 10, 13, 18, 19):
+upasaṃkhyānaṃ kartavyam
+kimarthaṃ punar
+grahaṇam akariṣyat
+prasaṅgo na bhavati
+evaṃ ca kṛtvā
+upapanno bhavati
+yathāyogaṃ veditavya
+itaretarāśraya
+naiṣa doṣaḥ = na eṣa doṣaḥ
+idaṃ tāvad ayaṃ praṣṭavyaḥ
+idam ayuktaṃ vartate
+kim atrāyuktam = kim atra ayuktam
+kiṃ punaḥ kāraṇam
+pākṣika eṣa doṣaḥ
+katarasmin pakṣe = katamasmin pakṣe
+prayogo dṛśyate
+#
+# Same marks (N / not worth showing), but her comment does not call the wording stock: "Not
+# relevant … the overall structures are different" (entry 16, where all that is shared is
+# "iti na vaktavyam") and "Not real parallel" (entry 17, three places that share only "iti
+# vacanam / vacanāt"). Listed on our own reading of those rows; take them out if a scholar
+# says such a row is wanted:
+iti na vaktavyam
+iti vacana

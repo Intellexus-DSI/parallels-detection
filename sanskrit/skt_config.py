@@ -28,6 +28,13 @@ DEFAULTS = dict(
         title_lines=True,        # one/two-word lines alone = headings (line-layout files)
         max_row_words=10 ** 6,   # no fixed-size chunking of display rows
     ),
+    units=dict(                  # matcher_units.py: what is matched is the editor's sentence
+        min_syl=7,               # a shorter whole sentence joins the next whole sentence
+        max_syl=60,              # only a longer sentence is divided (balanced, at clause cues):
+                                 # 97-98% of the prose sentences of H. Isaacson's texts are
+                                 # <= 60 syllables, 58-76% <= 25 (the limit until 15 Dec. 2026,
+                                 # which cut sentences and joined the leftover to the next one)
+    ),
     match=dict(
         pairs="all",             # or [[A, B], ...]
         embed_cache=[],          # earlier match/emb dirs whose vectors are reused by text

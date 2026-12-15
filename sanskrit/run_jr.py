@@ -4,8 +4,8 @@ Sanskrit hooks only where the language requires them.
 
 Stage           Tibetan production                         here
 --------------  -----------------------------------------  ------------------------------------
-segments        7-25 syllables, short merged, long split    same rule in Sanskrit syllables
-                at clause edges, stanzas whole              (matcher_units.py, convert_harunaga)
+segments        7-25 syllables, short merged, long split    the editor's sentence, whole; only one
+                at clause edges, stanzas whole              over 60 syllables divided (matcher_units.py)
 embedding       Tib-Bi-Dharma                               Qwen3-Embedding-8B (sanskrit_embed)
 detection       cos >= 0.75, top-10 per (segment, target    cos >= TAU (Qwen calibration 0.72),
                 text), both sides >= 10 syl, identical      top-10 per (segment, target text),
