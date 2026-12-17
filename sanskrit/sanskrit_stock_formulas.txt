@@ -15,6 +15,12 @@
 # This list is NOT the ranker's list (sanskrit_stock_phrases.txt, a penalty on semantic
 # pairs); skt_stock.py reads both.
 #
+# What does NOT belong here: a technical phrase that is a real parallel but a routine one
+# (label T with "not worth showing": 'mayūravyaṃsakāditvāt' under many sūtras, S. Jia,
+# 16 Dec 2026). A formula on this list disappears from 'Sources'; such a phrase must stay
+# and be counted there, or a reader takes it for rare. Add a wording only when the scholar
+# says it is no parallel at all (label N: "stock phrase", "common expression").
+#
 # S. Jia, 14 Dec 2026, Grammar × Abhidharma 'Sources' v5, marked N / not worth showing with
 # the comment "stock phrase", "common expression", "stock expression" or "two stock sentences
 # that happen to occur consecutively" (entries 1, 2, 3, 4, 5, 6, 8, 9, 10, 13, 18, 19):

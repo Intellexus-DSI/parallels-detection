@@ -48,7 +48,7 @@ from normalise import norm_for_match  # noqa: E402
 import skt_stock  # noqa: E402
 
 DATE = "2026-12-09"         # date of the sources search (hits folder)
-VERSION, OUT_DATE = "v10", "2026-12-15"
+VERSION, OUT_DATE = "v12", "2026-12-17"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
 HITS = os.path.join(RUN, "shanshan", f"sources_{DATE}")
 OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
@@ -65,6 +65,8 @@ STRONG, NEW_SYL = 20.0, 6
 JOIN_OVERLAP = 0.5        # hits share >= half of the shorter Abhidharma span -> one entry
 WEAK_ROOT = 16.0          # A / V attributions below this score are shown with "(?)"
 THIN_SYL = 6              # a one-word match (besides particles) needs a word this long
+SAME_WORDING = 0.8        # a wider-pass hit in an older text has "the main row's wording"
+                          # when it covers this share of it
 SUTRA_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 
@@ -173,13 +175,51 @@ def load_abhi():
             for fid, (key, _) in ABHI.items()}
 
 
+def content_words(h):
+    """The words of a match's Abhidharma wording besides particles (na, hi, ca, iti ...)."""
+    words = [re.sub(r"[|।॥.,;:?!]", "", w) for w in h["abhi_wording"].split()]
+    return [w for w in words if w and w.lower() not in EDGE_STOP]
+
+
 def thin(h):
     """A match on one short word besides particles ('eva parihāraḥ', 'na vaktavyaṃ',
     'iti ādiśabdena', 'pratyekam'): a stock word, not a source. A single word of >= 6
     syllables (a compound or term such as 'mayūravyaṃsakādiṣu') still counts."""
-    words = [re.sub(r"[|।॥.,;:?!]", "", w) for w in h["abhi_wording"].split()]
-    content = [w for w in words if w and w.lower() not in EDGE_STOP]
+    content = content_words(h)
     return len(content) == 0 or (len(content) == 1 and len(syllabify(content)[0]) < THIN_SYL)
+
+
+def one_word(h):
+    """The match is one word alone (of >= THIN_SYL syllables, else thin() dropped it): a term
+    or a list name taken up on its own, 'mayūravyaṃsakāditvāt' under ten other sūtras,
+    'pūrvatrāsiddham', 'kugatiprādayaḥ'. Such a place is a real parallel, only a routine one
+    (S. Jia, 16 Dec. 2026: label T, 'not worth showing', and NOT a stock phrase): it stays in
+    its entry, marked in 'Layer' and counted in 'Places', because without it a reader would
+    take the wording for rare. This describes the match and is no judgement: of her 13 marked
+    one-word places under 'mayūravyaṃsakādiṣu' two are worth showing."""
+    return len(content_words(h)) == 1
+
+
+def places_note(main, rest, listed=True):
+    """'28 places: M 1, K 7, N 11, P 9; 25 on one word only' for the first row of an entry:
+    how often the wording stands in the grammatical texts, also when the 'also in' rows are
+    folded away or filtered. A place is one sūtra section of one text. listed=False: an entry
+    of common wording, whose places are counted here and not listed as rows."""
+    by, single = defaultdict(set), set()
+    for h in main + rest:
+        by[h["gram"]].add(h["sec"])
+    for g, sec in {(h["gram"], h["sec"]) for h in main + rest}:
+        if all(one_word(h) for h in main + rest if (h["gram"], h["sec"]) == (g, sec)):
+            single.add((g, sec))
+    n = sum(len(v) for v in by.values())
+    note = f"{n} place{'s' if n != 1 else ''}"
+    if n > 1:
+        note += ": " + ", ".join(f"{g} {len(by[g])}" for g, _ in GRAMMAR if by[g])
+    if single:
+        note += f"; {len(single)} on one word only" if n > 1 else "; one word only"
+    if not listed:
+        note += "; common wording, places not listed"
+    return note
 
 
 KAR, PAGE = None, None      # set in main(): AKBh line -> kārikā, -> Pradhan page.line
@@ -251,6 +291,88 @@ def main_hits(group):
     return main
 
 
+def shown(group):
+    """An entry is shown when one of its hits reaches STRONG or is a sūtra / vārttika."""
+    return max(h["score"] for h in group) >= STRONG or any(h["gram"] in ("A", "V") for h in group)
+
+
+def _span(h):
+    return h["abhi_syl1"] - h["abhi_syl0"]
+
+
+def _overlap(a, b):
+    return min(a["abhi_syl1"], b["abhi_syl1"]) - max(a["abhi_syl0"], b["abhi_syl0"])
+
+
+def layered(hits):
+    """-> [(main rows, other rows, listed)] in document order, from the hits of both passes of
+    the search (grammar_sources.search; h["wide"]: found by the wider pass only, i.e. in
+    common wording).
+
+    The entries are those of the first pass alone, unchanged. A wide hit joins an entry as
+    one more place of its wording when it covers at least half (JOIN_OVERLAP) of one of the
+    entry's main rows. Half of the wide hit itself is not enough: 'samānādhikaraṇena' alone
+    stands in 67 sections and lies wholly inside the sūtra 'pūrvakālaika…samānādhikaraṇena'
+    (A 2.1.49), of which it is not a place. A wide hit takes a main row only when it is the
+    sūtra or vārttika itself, or when it stands in an older text than the entry's main row
+    AND has that row's wording: it covers SAME_WORDING of it and agrees nearly syllable for
+    syllable (score >= SAME_WORDING of the 2 points a syllable). In common wording the
+    oldest text is otherwise often a chance agreement ('sakāralopasyāsiddhatvād … na
+    prāpnoti' against the Mahābhāṣya's 'saṃyogāntalopasya asiddhatvāt nalopaḥ na prāpnoti',
+    which would displace the Mahābhāṣya on A 8.2.1 as the source of 'pūrvatrāsiddham'; the
+    Kāśikā's 'cvyantānāṃ tu kugatiprādayaḥ ity anena nityasamāsaḥ' against 'kugatiprādaya
+    iti tatpuruṣasamāsaḥ').
+
+    Wording that only the wider pass finds makes an entry of its own when one of its hits
+    reaches STRONG (a sūtra or vārttika alone is not enough here: 'samānādhikaraṇe' in V on
+    A 2.1.69 is one common word), with its strong hits as main rows and its places counted,
+    not listed (listed = False): such entries are mostly formulas of scholarly prose ('kim
+    artham idam ucyate', 104 places; 'ādiśabdena …ādīnāṃ grahaṇam'), for the scholar to
+    mark, and now and then real shared wording (the Vaiśeṣika list of qualities in AKBh and
+    the Nyāsa on A 4.1.10)."""
+    narrow = [h for h in hits if not h.get("wide")]
+    wide = [h for h in hits if h.get("wide")]
+    groups = entries(narrow)
+    first = [g for g in groups if shown(g)]
+    mains = [main_hits(g) for g in first]
+    free = [h for g in groups if not shown(g) for h in g]
+    by_text = defaultdict(list)
+    for k, g in enumerate(first):
+        by_text[g[0]["abhi"]].append((min(h["abhi_syl0"] for h in g),
+                                      max(h["abhi_syl1"] for h in g), k))
+    added = defaultdict(list)
+    for h in wide:
+        best, where_ = 0, None
+        for s0, s1, k in by_text[h["abhi"]]:
+            if s1 <= h["abhi_syl0"] or s0 >= h["abhi_syl1"]:
+                continue
+            ov = max((_overlap(h, m) for m in mains[k]
+                      if _overlap(h, m) >= JOIN_OVERLAP * _span(m)), default=0)
+            if ov > best:
+                best, where_ = ov, k
+        if where_ is None:
+            free.append(h)
+        else:
+            added[where_].append(h)
+    out = []
+    for k, g in enumerate(first):
+        m0 = mains[k][0]
+        cand = g + [h for h in added[k] if h["gram"] in ("A", "V")
+                    or (RANK[h["gram"]] < RANK[m0["gram"]]
+                        and _overlap(h, m0) >= SAME_WORDING * _span(m0)
+                        and h["score"] >= SAME_WORDING * 2 * _span(h))]
+        main = main_hits(cand)
+        out.append((main, [h for h in g + added[k] if h not in main], True))
+    for g in entries(free):
+        if max(h["score"] for h in g) >= STRONG and any(h.get("wide") for h in g):
+            main = main_hits([h for h in g if h["score"] >= STRONG or h["gram"] in ("A", "V")])
+            out.append((main, [h for h in g if h not in main], False))
+    order = {fid: k for k, fid in enumerate(ABHI)}
+    out.sort(key=lambda e: (order[e[0][0]["abhi"]],
+                            min(h["abhi_syl0"] for h in e[0] + e[1])))
+    return out
+
+
 PAGE_RE = re.compile(r"^\[(\d+)\|(\d+)")
 
 
@@ -304,16 +426,21 @@ def sources_sheet(wb, hits, abhi, a_text):
            "Abhidharma passage", "Grammatical text", "Where", "Sūtra (A)", "Lines",
            "Grammatical wording", "Context", "Score"]
     ws = new_sheet(wb, "Sources", hdr, [6, 9, 14, 9, 11, 40, 50, 13, 15, 28, 9, 40, 50, 6])
+    # after the label columns, so that these keep the letters O / P / Q of every earlier file
+    # (the scholars cite them by letter)
+    ip = len(hdr) + len(LABEL_COLS) + 1
+    c = ws.cell(1, ip, "Places")
+    c.font, c.alignment = BOLD, WRAP
+    ws.column_dimensions[col(ip)].width = 30
     n, e, kept = 2, 0, []
-    for grp in entries(hits):
-        has_root = any(h["gram"] in ("A", "V") for h in grp)
-        if max(h["score"] for h in grp) < STRONG and not has_root:
-            continue
+    for main, rest, listed in layered(hits):
+        grp = main + rest
         e += 1
         fid = grp[0]["abhi"]
         meta = abhi[fid]
-        u0 = min(h["abhi_unit0"] for h in grp)
-        u1 = max(h["abhi_unit1"] for h in grp)
+        base = [h for h in grp if not h.get("wide")] or grp    # the passage: first-pass hits
+        u0 = min(h["abhi_unit0"] for h in base)
+        u1 = max(h["abhi_unit1"] for h in base)
         l0, l1 = meta[u0]["line"], meta[u1]["line"]
         refs = list(dict.fromkeys(
             akbh_ref(meta[u]["line"], meta[u]["ref"], page=False) if fid == "AKBh"
@@ -321,9 +448,7 @@ def sources_sheet(wb, hits, abhi, a_text):
         ref = " – ".join(refs[:3])
         if fid == "AKBh" and PAGE.get(int(l0)):
             ref = f"{ref}, {PAGE[int(l0)]}" if ref else PAGE[int(l0)]
-        main = main_hits(grp)
-        rest = sorted([h for h in grp if h not in main],
-                      key=lambda h: (RANK[h["gram"]], sutra_key(h["sutra"]), -h["score"]))
+        rest = sorted(rest, key=lambda h: (RANK[h["gram"]], sutra_key(h["sutra"]), -h["score"]))
         kept.append((e, fid, main, rest))
         passage = " | ".join(meta[u]["text"] for u in range(u0, u1 + 1))
         for k, h in enumerate(main):
@@ -332,16 +457,18 @@ def sources_sheet(wb, hits, abhi, a_text):
                         ref, h["abhi_wording"], passage if first else "",
                         NAME[h["gram"]], where(h, a_text), a_text.get(h["sutra"], ""),
                         h["lines"], gram_cell(h), h["gram_context"], h["score"]]
-                + ["", "", ""], fills=[(c, FILL_ABHI) for c in range(3, 8)]
+                + ["", "", "", places_note(main, rest, listed) if first else ""],
+                fills=[(c, FILL_ABHI) for c in range(3, 8)]
                 + [(c, FILL_MAIN) for c in range(8, 15)])
             n += 1
-        for h in rest:
-            put(ws, n, [e, "also in", "", "", "", h["abhi_wording"], "", NAME[h["gram"]],
+        for h in rest if listed else ():
+            put(ws, n, [e, "also in (one word)" if one_word(h) else "also in", "", "", "",
+                        h["abhi_wording"], "", NAME[h["gram"]],
                         where(h, a_text), a_text.get(h["sutra"], ""), h["lines"],
                         gram_cell(h), h["gram_context"], h["score"]], sub=True)
             n += 1
     add_validation(ws, len(hdr) + 3, n - 1)
-    ws.auto_filter.ref = f"A1:{col(len(hdr) + 3)}{n - 1}"
+    ws.auto_filter.ref = f"A1:{col(ip)}{n - 1}"
     return kept
 
 
@@ -449,6 +576,55 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v12, 17 Dec 2026)",
+     "The count in 'Places' is more complete. The search now has a second, wider pass that "
+     "also starts from common wording (wording that stands in 41 to 300 sections of the "
+     "grammatical texts), which the first pass skips. It adds 419 places to 33 of the "
+     "entries: 'kṛtyalyuṭo bahulam iti karaṇe' has 79 places (v11: 14), 'kṛtyalyuṭo bahulam "
+     "iti kartary' 66 (16), 'pratyekam abhisaṃbadhyate' 50 (20), 'kugatiprādaya iti "
+     "tatpuruṣasamāsaḥ' 40 (8). The new places are 'also in' rows like the others. The count "
+     "is still a lower bound where a place shares fewer than about seven syllables: "
+     "'mayūravyaṃsakād-' stays at 28 of 44 sections. The entries of v11 and their main rows "
+     "are unchanged, with two exceptions where the wider pass found the same wording in an "
+     "older text: 'kṛtyalyuṭo bahulam iti kartary' now has the sūtra A 3.3.113 itself as its "
+     "main row (v11: Nyāsa on A 1.4.83), and 'iti pratyekam abhisambandhaḥ' the Kāśikā on "
+     "A 3.1.12 (v11: Nyāsa on A 3.1.12). A place added by the wider pass can stand in an "
+     "older text than the main row and still be listed under 'also in': it becomes a main "
+     "row only when it is the sūtra or vārttika itself, or when it has the main row's "
+     "wording nearly syllable for syllable. In common wording an older text often agrees by "
+     "chance in a few syllables ('pratyekam abhisaṃbadhyate' and the Mahābhāṣya's "
+     "'ārdhadhātukam abhisambadhyate'). Nine entries are new. Their wording was found by the "
+     "wider pass alone, and most of it looks like formulas of scholarly prose ('kim artham "
+     "idam ucyate', 104 places; 'ādiśabdena …ādīnāṃ grahaṇam'). Each has its main row only, "
+     "and its 'Places' cell ends with 'common wording, places not listed'. A label N with "
+     "'stock phrase' in the comment puts such wording on the formula list. One of the nine "
+     "looks like real shared wording: the Vaiśeṣika list of qualities (saṃkhyā-parimāṇa-"
+     "pṛthaktva-…) in the Abhidharmakośabhāṣya and in the Nyāsa on A 4.1.10. Because of the "
+     "new entries all entry numbers have shifted (v11 entry 12, 'mayūravyaṃsakādiṣu', is now "
+     "entry 13). Marks are carried over by wording, not by number."),
+    ("What changed (v11, 16 Dec 2026)",
+     "Following Shanshan Jia's note of 16 Dec. 2026. A row marked 'not worth showing' is not "
+     "always a stock phrase: 'mayūravyaṃsakāditvāt', which goes back to A 2.1.72, is a "
+     "technical phrase used in the same sense under many sūtras. Each such place is a real "
+     "parallel (label T), only a routine one, and if they were all left out a reader could "
+     "take the wording for rare. Nothing in this file is left out because of the 'Worth "
+     "showing?' column. Only wording on the stock-formula list is set apart; of the rows "
+     "marked on 14 Dec. those are 66, all labelled N, and the 11 rows labelled T and 'no' "
+     "are all here. Two additions show how common a wording is. (1) 'Sources', new column "
+     "'Places' (last column, on the first row of each entry): the number of grammatical "
+     "places in the entry and how they divide over the texts ('28 places: M 1, K 7, N 11, "
+     "P 9'), readable also when the 'also in' rows are folded away. A place is one sūtra "
+     "section of one text. The number is a lower bound: a place is found only where at "
+     "least about seven syllables agree ('mayūravyaṃsakādayaḥ' is not counted with "
+     "'mayūravyaṃsakādiṣu'), and the search does not start from a piece of wording that "
+     "stands in more than 40 sections. 'mayūravyaṃsakād-' stands in 44 sections of the "
+     "Mahābhāṣya, Kāśikā, Nyāsa and Padamañjarī, and entry 12 lists 28 of them; "
+     "'kugatiprādaya-' stands in 55, and entry 22 lists 5 (its other three places share "
+     "only 'tatpuruṣasamāsaḥ'). (2) 'Layer' says 'also in (one word)' where the shared wording "
+     "is one word alone, a term or a list name taken up on its own ('mayūravyaṃsakāditvāt', "
+     "'pūrvatrāsiddham', 'kugatiprādayaḥ'); 'Places' counts these too ('25 on one word "
+     "only'). This describes the match and is not a judgement: such a place can be the one "
+     "worth showing. The entries and their rows are those of v10."),
     ("What changed (v10, 15 Dec 2026)",
      "Following Shanshan Jia's marks of 14 Dec. 2026 on the first 22 entries of 'Sources' (11 "
      "worth showing, 11 not). Ten of the 11 not worth showing she calls stock phrases or "
@@ -562,6 +738,7 @@ def main():
         for k in ("abhi_syl0", "abhi_syl1", "abhi_unit0", "abhi_unit1"):
             r[k] = int(r[k])
         r["score"] = float(r["score"])
+        r["wide"] = int(r.get("wide") or 0)        # hits of a search before the wider pass: 0
         hits.append(r)
     n_all = len(hits)
     hits = [h for h in hits if not thin(h)]

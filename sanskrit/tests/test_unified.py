@@ -165,3 +165,79 @@ def test_sources_mark_stays_in_its_own_passage():
     other = dict(loose=dict(place=place, wording="laksanenasahasamasyate", line=157))
     assert L.loose_match(mark, [other, own]) is own
     assert L.loose_match(mark, [other]) is None
+
+
+def test_routine_technical_phrase_is_counted_not_dropped():
+    """S. Jia, 16 Dec. 2026: 'mayūravyaṃsakāditvāt' under ten other sūtras is a real parallel
+    that is not worth showing one by one (label T, 'no'), and not a stock phrase: the place
+    stays, marked as a one-word match, and the entry says in how many places the wording
+    stands. A short single word is still dropped (thin), a formula still set apart."""
+    import make_sources_xlsx as M
+    import skt_stock as K
+
+    def hit(gram, sec, abhi, gram_wording="x"):
+        return dict(gram=gram, sec=sec, abhi_wording=abhi, gram_wording=gram_wording)
+    term = hit("K", 7, "mayūravyaṃsakādiṣu", "mayūravyaṃsakāditvāt samāsaḥ")
+    assert M.one_word(term) and not M.thin(term)
+    assert not K.formula_of(term["abhi_wording"], term["gram_wording"])
+    assert M.one_word(hit("N", 1, "na mayūravyaṃsakādiṣu iti"))          # particles do not count
+    assert not M.one_word(hit("N", 2, "tatpuruṣo mayūravyaṃsakādiṣu"))
+    assert M.thin(hit("M", 3, "eva parihāraḥ"))
+    main = [hit("M", 1, "mayūravyaṃsakādiṣu"), hit("K", 2, "akṛtalakṣaṇo vā tatpuruṣo")]
+    rest = [term, hit("K", 8, "mayūravyaṃsakādiṣu"), hit("N", 9, "tatpuruṣo mayūravyaṃsakādiṣu")]
+    assert M.places_note(main, rest) == "5 places: M 1, K 3, N 1; 3 on one word only"
+    # two matches in one section are one place; it is 'one word' only if both are
+    assert M.places_note([term], [hit("K", 7, "tatpuruṣo mayūravyaṃsakādiṣu")]) == "1 place"
+    assert M.places_note([term], []) == "1 place; one word only"
+
+
+def test_wider_pass_adds_places_but_not_chance_sources():
+    """The wider pass of the sources search (common wording, wide = 1) completes the places
+    of an entry, so that 'kṛtyalyuṭo bahulam' is not taken for rare (S. Jia, 16 Dec. 2026).
+    It does not change the entries, and it takes a main row only as the sūtra / vārttika
+    itself or as an older text with the main row's wording: a plain rise of the seed cap made
+    the Mahābhāṣya's 'ārdhadhātukam abhisambadhyate' the source of 'pratyekam
+    abhisaṃbadhyate' (check of 17 Dec. 2026: 7 of 16 changed main rows were worse)."""
+    import grammar_sources as G
+    import make_sources_xlsx as M
+
+    # a wide hit starts at a word start: 'pra tye ka MA bhi…', MA is where 'abhi…' starts
+    words = "viśeṣaśabdaḥ pratyekam abhisaṃbadhyate".split()
+    syl, tok_of = G.syllabify(words)
+    wsyl = G.word_syllables(tok_of)
+    assert syl[5:9] == ["pra", "tye", "ka", "ma"]
+    assert G.word_start(5, tok_of, wsyl, words) == 5
+    assert G.word_start(7, tok_of, wsyl, words) == 8          # '-kam abhi…' -> 'abhi…'
+    assert G.word_start(8, tok_of, wsyl, words) == 8
+    assert G.word_start(len(syl) - 1, tok_of, wsyl, words) is None
+
+    def hit(gram, sec, s0, s1, score, wide=0, abhi="AKVy"):
+        return dict(abhi=abhi, gram=gram, sec=sec, sutra="1.1.1", abhi_syl0=s0, abhi_syl1=s1,
+                    score=score, wide=wide, abhi_wording="kṛtyalyuṭo bahulam iti kartari")
+    n1, p1 = hit("N", 1, 100, 110, 24), hit("P", 2, 100, 110, 21)
+    sutra = hit("A", 3, 100, 107, 14, wide=1)                 # the sūtra itself
+    chance = hit("M", 4, 105, 112, 14, wide=1)                # older text, part of the wording
+    same = hit("K", 5, 100, 109, 17, wide=1)                  # older text, the same wording
+    place = hit("N", 6, 100, 107, 16, wide=1)                 # one more place
+    far = hit("N", 7, 109, 130, 30, wide=1)                   # touches the entry, another wording
+    (main, rest, listed), = M.layered([n1, p1])
+    assert main == [n1] and rest == [p1] and listed           # first pass alone: as before
+    ents = M.layered([n1, p1, chance, place])
+    assert len(ents) == 1 and ents[0][0] == [n1]              # no new main row, two more places
+    assert sorted(h["sec"] for h in ents[0][1]) == [2, 4, 6]
+    assert M.layered([n1, p1, sutra, chance])[0][0] == [sutra]
+    assert M.layered([n1, p1, same, chance])[0][0] == [same]
+    loose = hit("K", 10, 100, 110, 14, wide=1)                # the same span, half of it agreeing
+    assert M.layered([n1, p1, loose])[0][0] == [n1]
+    # one common word inside a long main row is not a place of it ('samānādhikaraṇena')
+    long_ = hit("A", 11, 400, 424, 40)
+    word = hit("N", 12, 416, 424, 15, wide=1)
+    assert [len(r) for _, r, _ in M.layered([long_, word])] == [0]
+    # wording found by the wider pass only: an entry of its own, places counted, not listed
+    ents = M.layered([n1, p1, far, hit("P", 8, 109, 130, 18, wide=1)])
+    assert [(len(m), len(r), l) for m, r, l in ents] == [(1, 1, True), (1, 1, False)]
+    assert ents[1][0] == [far]
+    assert M.places_note(*ents[1]).endswith("; common wording, places not listed")
+    # ... and nothing below the floor becomes an entry through it, a vārttika neither
+    assert len(M.layered([n1, hit("N", 9, 300, 310, 16, wide=1)])) == 1
+    assert len(M.layered([n1, hit("V", 9, 300, 310, 14, wide=1)])) == 1

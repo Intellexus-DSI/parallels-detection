@@ -39,3 +39,6 @@ sources:
   # (Aṣṭādhyāyī, Vārttika, Mahābhāṣya, Kāśikā, Nyāsa, Padamañjarī), S. Jia 2 Dec 2026
   sections: "data:shanshan_texts_2026-10-20/raw/by_sutra_2026-12-02"
   book: Grammar_x_Abhidharma_parallels
+  date: "2026-12-17"      # the sources file alone was rebuilt (S. Jia, 16 Dec.: 'Places',
+                          # 'also in (one word)'; 17 Dec.: the wider pass of the search);
+                          # the books it is built on are of 15 Dec.

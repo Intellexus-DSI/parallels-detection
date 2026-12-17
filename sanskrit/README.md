@@ -119,6 +119,23 @@ scholar).
    vowel that matches both its short and its long form, so 'saptamī iti' = 'saptamīti'),
    `make_sources_xlsx.py` adds the oldest-source 'Sources' sheet to the Grammar ×
    Abhidharma workbook; matches that are only a stock formula are dropped (`skt_stock.py`).
+   Nothing is dropped because a scholar marked it 'not worth showing': a technical phrase
+   used the same way under many sūtras ('mayūravyaṃsakāditvāt') is a real parallel, and
+   leaving its places out would make it look rare (S. Jia, 16 Dec. 2026). Such places stay
+   as 'also in (one word)' rows and are counted in the entry's 'Places' column. Only a
+   wording a scholar calls a stock phrase (label N) goes on the formula list.
+   The search has two passes. The first seeds from distinctive wording only (syllable grams
+   in at most `MAX_OCC` = 40 sections); its hits make the entries. The second also seeds
+   from common wording (up to `WIDE_OCC` = 300 sections) and only adds hits (`wide` = 1 in
+   `grammar_source_hits.csv`): more places of an existing entry ('kṛtyalyuṭo bahulam',
+   'kugatiprādayaḥ'). A wide hit takes a main row only as the sūtra / vārttika itself or as
+   an older text with the main row's wording, and wording found by the wider pass alone is
+   an entry with its places counted, not listed ('common wording, places not listed').
+   Do NOT simply raise `MAX_OCC`: at 300 it made a chance agreement in the Mahābhāṣya the
+   "oldest source" in 7 entries and added some 1,500 rows of scholastic formulas (check of
+   17 Dec. 2026). The search takes about 45 min (the wider pass about 35 of them).
+   `sources:workbook` rebuilds the sheet from the saved hits; `sources: {date:}` in the YAML
+   gives the sources file its own date.
 
 Outputs: `$PARALLELS_OUT_ROOT/<out>/{run,match,deliverables,compare}` (`out:` in the YAML).
 `compare_labels.py` and `make_seg_xlsx.py` still read the delivered v4 runs (label history

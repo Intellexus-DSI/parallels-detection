@@ -12,7 +12,8 @@ Stages (default: all, in this order):
   sources    only with a `sources:` block: the oldest-source layer of a commentary tradition
              (Grammar x Abhidharma: grammar_sources.py searches the query texts against the
              source texts cut by sūtra, ṅ/ṃ/m folded; make_sources_xlsx.py adds the 'Sources'
-             sheet to the named workbook)
+             sheet to the named workbook); `sources:workbook` rebuilds the sheet from the
+             hits of the last search
 
 A set's YAML names its texts, the reader of each file and where inputs / outputs are;
 every method value has one default for all sets (skt_config.py).  No language model runs
@@ -136,23 +137,35 @@ def stage_match(cfg, sub=None):
             run_jr.STAGES[st]()
 
 
-def stage_sources(cfg):
+def stage_sources(cfg, sub=None):
+    """`sources` = search + workbook; `sources:workbook` rebuilds the workbook from the hits
+    of the last search (a change of the sheet only: no ~10 min search). `sources: {date:}`
+    in the YAML dates the sources file apart from the books it is built on, so that a file
+    already sent is not overwritten."""
     sc = cfg.get("sources")
     if not sc:
         print("[sources] no `sources:` block in the YAML: nothing to do", flush=True)
         return
+    if sub and set(sub) - {"search", "workbook"}:
+        sys.exit(f"unknown sources stage(s) {sub}: search, workbook")
     import grammar_sources as gs
     import skt_workbook
     gs.RAW = skt_config.resolve(sc["sections"])
     gs.EMB = os.path.join(cfg["root"], "match", "emb")
     hits = os.path.join(cfg["root"], "sources")
-    sys.argv = ["grammar_sources.py", "--out", hits]
-    gs.main()
+    if not sub or "search" in sub:
+        sys.argv = ["grammar_sources.py", "--out", hits]
+        gs.main()
+    if sub and "workbook" not in sub:
+        return
     import make_sources_xlsx as ms
     ms.RAW, ms.EMB = gs.RAW, gs.EMB
     book = next(p for p in skt_workbook.book_paths(cfg) if os.path.basename(p).startswith(sc["book"]))
     ms.SRC = book
     out = book.replace(".xlsx", "_sources.xlsx")
+    if sc.get("date"):
+        out = os.path.join(os.path.dirname(out),
+                           os.path.basename(out).replace(str(cfg["date"]), str(sc["date"])))
     sys.argv = ["make_sources_xlsx.py", "--hits", hits, "--out", out]
     ms.main()
     import skt_labels                       # marks on a returned 'Sources' sheet
@@ -179,7 +192,7 @@ def main():
             import skt_workbook
             skt_workbook.run(cfg)
         elif name == "sources":
-            stage_sources(cfg)
+            stage_sources(cfg, sub.split(",") if sub else None)
         elif name == "labels":
             import skt_labels
             skt_labels.run(cfg)

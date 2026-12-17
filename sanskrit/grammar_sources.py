@@ -14,6 +14,8 @@ Every grammatical text is cut into one section per sūtra (V: one per vārttika)
 Abhidharma text (AKBh, AKVy, TA) is searched against all sections: syllable-gram seeds
 (>= SEED_CHARS chars, grams found in more than MAX_OCC sections skipped), seeds grouped
 per section and diagonal, then syllable Smith-Waterman (the surface channel's scorer).
+A second, wider pass also seeds from common wording (grams in up to WIDE_OCC sections): it
+only ADDS hits, marked wide = 1, where the first pass has none (see search()).
 
 Spelling: both sides go through normalise.norm_for_match word by word, so ṅ / ñ / ṇ / n /
 m before a consonant, ṃ and final m are one letter (Shanshan: "ṅ, ṃ, m are sometimes
@@ -22,7 +24,8 @@ The Aṣṭādhyāyī e-text splits compounds with "-" and "+" (saṅkhyayā 'vy
 the vowel sandhi is restored for matching (saṅkhyayāvyayāsannādūra).
 
 Out (under the run's deliverables/work folder):
-    grammar_source_hits.csv     one row per (Abhidharma span, grammatical section) hit
+    grammar_source_hits.csv     one row per (Abhidharma span, grammatical section) hit;
+                                wide = 1: found by the wider pass only
 """
 import argparse
 import csv
@@ -51,6 +54,7 @@ ABHI = {"AKBh": ("akbh_shj", "Abhidharmakośabhāṣya"), "AKVy": ("akvy_shj", "
         "TA": ("ta_shj", "Tattvārthā ch. 1")}
 
 SEED_CHARS, MAX_OCC, MIN_SEEDS = 10, 40, 2
+WIDE_OCC = 300                       # the wider pass: grams in up to 300 sections also seed
 MIN_SW, MIN_SYL = 14.0, 6            # a hit: SW >= 14 (~7 syllables net) over >= 6 syllables
 ROOT_COVER, ROOT_LONG = 0.6, 12      # A / V hits must also cover 60% of the sūtra / vārttika,
                                      # or >= 12 of its syllables (long vārttikas quoted in part)
@@ -278,6 +282,26 @@ def sentence_cut(t0, t1, toks, whole):
     return d0, d1
 
 
+def word_start(e0, tok_of, wsyl, words):
+    """e0 when an Abhidharma word starts at syllable e0, else the syllable at which the next
+    word starts (None: no next word). A consonant closing a word shares its syllable with the
+    vowel opening the next ('pratyekam abhi…' = pra tye ka MA bhi): that syllable belongs to
+    the first word in tok_of and is where the second word starts."""
+    w = tok_of[e0]
+    if e0 == wsyl[w][0]:
+        return e0
+    w2 = w + 1
+    while w2 not in wsyl:
+        w2 += 1
+        if w2 >= len(words):
+            return None
+    f2 = wsyl[w2][0]
+    k1, k2 = norm_for_match(words[w]), norm_for_match(words[w2])
+    if k1 and k2 and k1[-1] not in _VOW and k2[0] in _VOW:
+        f2 -= 1
+    return max(e0, f2)
+
+
 def show(words):
     """Display form: no daṇḍa / comma / semicolon / colon at the end."""
     t = " ".join(words).strip()
@@ -377,12 +401,15 @@ def grams(syl):
 
 
 def build_index(secs):
+    """gram -> [(section, syllable)], and the grams that stand in more than MAX_OCC sections
+    (common wording: only the wider pass seeds from them). Above WIDE_OCC: no seed at all."""
     idx = defaultdict(list)
     for si, s in enumerate(secs):
         for k, g in grams(s["syl"]):
             idx[g].append((si, k))
     nsec = {g: len({si for si, _ in v}) for g, v in idx.items()}
-    return {g: v for g, v in idx.items() if nsec[g] <= MAX_OCC}
+    common = {g for g in idx if MAX_OCC < nsec[g] <= WIDE_OCC}
+    return {g: v for g, v in idx.items() if nsec[g] <= WIDE_OCC}, common
 
 
 # ------------------------------------------------------------------ search
@@ -396,15 +423,28 @@ def abhi_stream(fid):
     return meta, syl, unit_of, tok_of, toks
 
 
-def search(fid, secs, idx):
+def search(fid, secs, idx, common=frozenset()):
+    """Two passes over the same seeds-and-alignment. The first seeds only from distinctive
+    wording (grams in <= MAX_OCC sections): its hits make the entries of the 'Sources' sheet.
+    The second also seeds from common wording (<= WIDE_OCC sections) and keeps a hit only
+    where the first pass has none in that section: wide = 1. It is there for the places of a
+    technical phrase taken up under dozens of sūtras ('kṛtyalyuṭo bahulam', 83 sections;
+    'kugatiprādayaḥ', 55), which the first pass cannot start from, so that a routine phrase
+    is not taken for a rare one (S. Jia, 16 Dec. 2026). Common wording is also where chance
+    agreements are, so a wide hit must start at a word start of the Abhidharma text:
+    'pratyekam abhisaṃbadhyate' is not in 'ārdhadhātukam abhisambadhyate' (M on A 1.1.51)."""
     meta, syl, unit_of, tok_of, toks = abhi_stream(fid)
     a_wsyl, a_words = word_syllables(tok_of), [w for w, _ in toks]
-    hits_by_sec = defaultdict(list)
+    rare_by_sec, all_by_sec = defaultdict(list), defaultdict(list)
     for k, g in grams(syl):
+        rare = g not in common
         for si, j in idx.get(g, ()):
-            hits_by_sec[si].append((k, j))
-    out = []
-    for si, pts in hits_by_sec.items():
+            all_by_sec[si].append((k, j))
+            if rare:
+                rare_by_sec[si].append((k, j))
+
+    def align(si, pts, wide):
+        out = []
         pts.sort()
         # cluster seeds along the Abhidharma stream (gap <= 25 syllables)
         clusters, cur = [], [pts[0]]
@@ -429,15 +469,33 @@ def search(fid, secs, idx):
             if score < MIN_SW or i1 - i0 < MIN_SYL:
                 continue
             i0, i1, k0, k1 = a0 + i0, a0 + i1, j0 + k0, j0 + k1
+            # displayed wording: alignment ends trimmed to exact syllables, whole words
+            e = exact_ends(syl[i0:i1], s["syl"][k0:k1])
+            e0, e1, f0, f1 = (i0 + e[0], i0 + e[1], k0 + e[2], k0 + e[3]) if e \
+                else (i0, i1, k0, k1)
+            if wide:
+                # from the first Abhidharma word that starts inside the alignment
+                b0, cut_back = word_start(e0, tok_of, a_wsyl, a_words), False
+                while b0 is not None and b0 != e0:
+                    cut_back = True
+                    e = exact_ends(syl[b0:e1], s["syl"][f0:f1]) if b0 < e1 else None
+                    if not e:
+                        b0 = None
+                        break
+                    e0, e1, f0, f1 = b0 + e[0], b0 + e[1], f0 + e[2], f0 + e[3]
+                    i0, i1, k0, k1 = e0, e1, f0, f1
+                    b0 = word_start(e0, tok_of, a_wsyl, a_words)
+                if b0 is None:
+                    continue
+                if cut_back:                             # score what is left
+                    score = sw(syl[e0:e1], s["syl"][f0:f1])[0]
+                    if score < MIN_SW or e1 - e0 < MIN_SYL:
+                        continue
             cover = (k1 - k0) / max(1, len(s["syl"]))
             pratika = k0 <= 1 and cover >= PRATIKA_COVER     # quoted by its opening words
             if s["text"] in ("A", "V") and cover < ROOT_COVER and k1 - k0 < ROOT_LONG \
                     and not pratika:
                 continue
-            # displayed wording: alignment ends trimmed to exact syllables, whole words
-            e = exact_ends(syl[i0:i1], s["syl"][k0:k1])
-            e0, e1, f0, f1 = (i0 + e[0], i0 + e[1], k0 + e[2], k0 + e[3]) if e \
-                else (i0, i1, k0, k1)
             t0, t1 = matched_words(e0, e1, tok_of, a_wsyl)
             cut = sentence_cut(t0, t1, toks, lambda w: w in a_wsyl and a_wsyl[w][1] >= 4 and sum(
                 e0 <= k < e1 for k in range(a_wsyl[w][0], sum(a_wsyl[w]))) >= a_wsyl[w][1] - 1)
@@ -472,16 +530,22 @@ def search(fid, secs, idx):
                 gram_wording=show(s["toks"][c0:c1]),
                 gram_match0=g0 - c0, gram_match1=g1 - c0,      # matched words inside it
                 gram_context=" ".join(s["toks"][max(0, c0 - 8):c1 + 8]),
-                gram_cover=round(cover, 2), score=round(score, 1)))
-    # one hit per (section, overlapping Abhidharma span): keep the best
-    out.sort(key=lambda h: -h["score"])
+                gram_cover=round(cover, 2), score=round(score, 1), wide=int(wide)))
+        return out
+
+    narrow = [h for si, pts in rare_by_sec.items() for h in align(si, pts, False)]
+    wide = [h for si, pts in all_by_sec.items() if len(pts) > len(rare_by_sec.get(si, ()))
+            for h in align(si, pts, True)]
+    # one hit per (section, overlapping Abhidharma span): keep the best; a hit of the first
+    # pass is never displaced by one of the wider pass
     kept, seen = [], defaultdict(list)
-    for h in out:
-        spans = seen[h["sec"]]
-        if any(min(h["abhi_syl1"], b) - max(h["abhi_syl0"], a) > 0 for a, b in spans):
-            continue
-        spans.append((h["abhi_syl0"], h["abhi_syl1"]))
-        kept.append(h)
+    for part in (narrow, wide):
+        for h in sorted(part, key=lambda h: -h["score"]):
+            spans = seen[h["sec"]]
+            if any(min(h["abhi_syl1"], b) - max(h["abhi_syl0"], a) > 0 for a, b in spans):
+                continue
+            spans.append((h["abhi_syl0"], h["abhi_syl1"]))
+            kept.append(h)
     return kept
 
 
@@ -498,12 +562,14 @@ def main():
     json.dump([dict(text=s["text"], sutra=s["sutra"], raw=s["raw"], lines=s["lines"])
                for s in secs], open(os.path.join(a.out, "grammar_sections.json"), "w"),
               ensure_ascii=False)
-    idx = build_index(secs)
-    print(f"[index] {len(idx)} seed grams", flush=True)
+    idx, common = build_index(secs)
+    print(f"[index] {len(idx)} seed grams, {len(common)} of them common wording "
+          f"(in {MAX_OCC + 1}-{WIDE_OCC} sections: wider pass only)", flush=True)
     rows = []
     for fid in ABHI:
-        h = search(fid, secs, idx)
-        print(f"[search] {fid}: {len(h)} hits", flush=True)
+        h = search(fid, secs, idx, common)
+        print(f"[search] {fid}: {len(h)} hits, {sum(x['wide'] for x in h)} of them from the "
+              f"wider pass", flush=True)
         rows += h
     with open(os.path.join(a.out, "grammar_source_hits.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
