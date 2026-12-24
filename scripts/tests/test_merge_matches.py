@@ -111,3 +111,40 @@ def test_percent_scores():
     s = summarize(g)
     assert (s["max_similarity_pct"], s["mean_similarity_pct"]) == (90.0, 85.0)
     assert s["surface_identity_pct"] == 87.5                    # (100*30 + 50*10) / 40
+
+
+def test_flagged_semantic_rows_are_hidden(tmp_path):
+    # flag_rows.py columns: a mantra row alone gives no parallel; between two rows it bridges
+    sem = tmp_path / "rows.csv"
+    with open(sem, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["file_id_a", "file_id_b", "start_a", "end_a", "start_b", "end_b", "similarity", "stock_phrase", "mantra"])
+        w.writerow(["D1", "D2", 0, 100, 0, 100, 0.8, "False", "False"])
+        w.writerow(["D1", "D2", 105, 200, 105, 200, 0.9, "False", "True"])       # mantra between two rows
+        w.writerow(["D1", "D2", 205, 300, 205, 300, 0.7, "False", "False"])
+        w.writerow(["D1", "D2", 9000, 9100, 9000, 9100, 0.95, "True", "False"])  # a title on its own
+    out, mem = tmp_path / "merged.csv", tmp_path / "members.csv"
+    subprocess.run([sys.executable, SCRIPT, "--semantic", sem, "-o", out, "--members", mem, "--shards", "2"], check=True)
+    rows = list(csv.DictReader(open(out)))
+    assert len(rows) == 1
+    r = rows[0]
+    assert (r["start_a"], r["end_a"], r["n_semantic"], r["n_hidden"], r["max_similarity_pct"]) == ("0", "300", "2", "1", "80.0")
+    members = list(csv.DictReader(open(mem)))
+    assert [m["layer"] for m in members].count("hidden") == 2
+
+
+def test_trimmed_spans_join_by_segment_and_show_the_trimmed_text():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "mm", Path(__file__).resolve().parents[1] / "corpus_run" / "merge_matches.py")
+    mm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mm)
+    def piece(sa, ea, sb, eb, g):
+        return {"layer": "semantic", "sa": sa, "ea": ea, "sb": sb, "eb": eb, "sim": 0.8, "pct": "", "syl": 0,
+                **dict(zip(("gsa", "gea", "gsb", "geb"), g))}
+    p = [piece(0, 60, 0, 200, (0, 200, 0, 200)), piece(300, 400, 210, 400, (210, 400, 210, 400))]
+    groups = mm.merge_pair(p)                       # shown spans are 240 apart, segments 10
+    assert len(groups) == 1
+    m = mm.summarize(groups[0])
+    assert (m["start_a"], m["end_a"], m["start_b"], m["end_b"]) == (0, 400, 0, 400)
+    assert m["matched_share_a"] == 0.4

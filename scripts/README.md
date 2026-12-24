@@ -37,6 +37,8 @@ script run by hand behaves like the pipeline. The measurements behind the values
 | `zone_align.py` | in-order alignment inside zones → `aligned.csv`; merged rows where segment boundaries are out of phase; gates label near-quotes |
 | `row_refine.py` | line-level cores, cross-row links, sentence completion → `aligned_refined.csv` |
 | `row_recut.py` | moves row boundaries to the clause where both texts break |
+| `trim_spans.py` | cuts clauses without a counterpart off the edges of each semantic row's char span (states from `row_refine.py`); run before `flag_rows.py` and `merge_matches.py` |
+| `flag_rows.py` | gives semantic rows the surface layer's `stock_phrase` / `mantra` / `stock_phrase_type` flags (titles, homages, colophons, chapter endings, stock formulas, mantras), from the corpus text at each row's char span |
 | `seq_exclude.py` | the surface rule: `filter-segments` on pairs (surface stage) and rows; `index` builds the surface-match index |
 | `add_char_offsets.py` | char offsets into the EWTS corpus files (also the pipeline's last stage) |
 

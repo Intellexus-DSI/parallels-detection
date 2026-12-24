@@ -12,12 +12,15 @@ Rule: within one text pair, a piece joins a parallel when it continues it IN
 ORDER IN BOTH TEXTS, i.e. it starts at most --max-gap characters after the
 parallel's current end on each side (overlaps allowed) and not before the
 parallel's start on either side (--back-tol). A piece that could continue
-several parallels joins the closest one. Hidden surface matches (stock phrases,
-mantras) bridge pieces, so a mantra inside a passage does not split it, but a
-parallel made only of hidden pieces is not output.
+several parallels joins the closest one. Hidden pieces (surface matches and,
+since 2026-12-17, semantic rows flagged stock_phrase or mantra) bridge pieces,
+so a mantra inside a passage does not split it, but a parallel made only of
+hidden pieces is not output.
 
 Inputs (any combination; positions are char offsets in the corpus files):
-  --semantic rows.csv      corpus_zone_driver merge output (file_id_a/b, start_a ... end_b, similarity)
+  --semantic rows.csv      corpus_zone_driver merge output (file_id_a/b, start_a ... end_b, similarity;
+                           stock_phrase, mantra if flag_rows.py added them; segment_start_a ... if
+                           trim_spans.py shortened the spans: used for joining, not shown)
   --surface  seq.csv       sequence-matching output (file_a/b = "<id>.txt", start_a ... end_b,
                            score, stock_phrase, mantra; identity_pct, syl_a, syl_b if present)
   --split-mapping JSON     split_mapping.json of the corpus run: surface file names of split
@@ -55,7 +58,8 @@ from collections import defaultdict
 
 csv.field_size_limit(10 ** 9)
 
-PIECE_FIELDS = ["layer", "src", "row", "fa", "fb", "sa", "ea", "sb", "eb", "sim", "pct", "syl"]
+PIECE_FIELDS = ["layer", "src", "row", "fa", "fb", "sa", "ea", "sb", "eb", "sim", "pct", "syl",
+                "gsa", "gea", "gsb", "geb"]
 
 
 def canon(fa, fb, sa, ea, sb, eb):
@@ -68,33 +72,37 @@ def canon(fa, fb, sa, ea, sb, eb):
 def merge_pair(pieces, max_gap=120, back_tol=20):
     """pieces: dicts with sa, ea, sb, eb (one text pair, fixed orientation).
     Returns a list of groups, each a list of pieces, in order of start_a."""
-    pieces = sorted(pieces, key=lambda p: (p["sa"], p["sb"], p["ea"]))
+    # grouping uses the segment spans (gsa ...) where trim_spans.py shortened the shown span
+    # (sa ...): cutting an unmatched clause must not split a parallel that runs across it
+    def g_span(p):
+        return tuple(p.get("g" + k, p[k]) for k in ("sa", "ea", "sb", "eb"))
+    pieces = sorted(pieces, key=lambda p: (g_span(p)[0], g_span(p)[2], g_span(p)[1]))
     open_groups, done = [], []
     for p in pieces:
+        sa, ea, sb, eb = g_span(p)
         still = []
         for g in open_groups:                      # a group can no longer grow past max_gap on side a
-            (still if p["sa"] - g["ea"] <= max_gap else done).append(g)
+            (still if sa - g["ea"] <= max_gap else done).append(g)
         open_groups = still
         best, best_gap = None, None
         for g in open_groups:
-            gap_a, gap_b = p["sa"] - g["ea"], p["sb"] - g["eb"]
+            gap_a, gap_b = sa - g["ea"], sb - g["eb"]
             if gap_a > max_gap or gap_b > max_gap:
                 continue
-            if p["sb"] < g["sb"] - back_tol:        # starts before the parallel on side b: out of order
+            if sb < g["sb"] - back_tol:        # starts before the parallel on side b: out of order
                 continue
-            if p["sb"] < g["last_sb"] - back_tol:   # jumps back behind the last piece on side b
+            if sb < g["last_sb"] - back_tol:   # jumps back behind the last piece on side b
                 continue
             gap = max(gap_a, gap_b)
             if best is None or gap < best_gap:
                 best, best_gap = g, gap
         if best is None:
-            open_groups.append({"sa": p["sa"], "ea": p["ea"], "sb": p["sb"], "eb": p["eb"],
-                                "last_sb": p["sb"], "pieces": [p]})
+            open_groups.append({"sa": sa, "ea": ea, "sb": sb, "eb": eb, "last_sb": sb, "pieces": [p]})
         else:
-            best["ea"] = max(best["ea"], p["ea"])
-            best["eb"] = max(best["eb"], p["eb"])
-            best["sb"] = min(best["sb"], p["sb"])
-            best["last_sb"] = max(best["last_sb"], p["sb"])
+            best["ea"] = max(best["ea"], ea)
+            best["eb"] = max(best["eb"], eb)
+            best["sb"] = min(best["sb"], sb)
+            best["last_sb"] = max(best["last_sb"], sb)
             best["pieces"].append(p)
     done.extend(open_groups)
     done.sort(key=lambda g: (g["sa"], g["sb"]))
@@ -187,9 +195,14 @@ def read_semantic(path):
             sp = [_int(r.get(k)) for k in ("start_a", "end_a", "start_b", "end_b")]
             if None in sp:
                 continue
+            seg = [_int(r.get("segment_" + k)) for k in ("start_a", "end_a", "start_b", "end_b")]
+            _, _, *g = canon(r["file_id_a"], r["file_id_b"], *(sp if None in seg else seg))
             fa, fb, sa, ea, sb, eb = canon(r["file_id_a"], r["file_id_b"], *sp)
-            yield {"layer": "semantic", "row": i, "fa": fa, "fb": fb, "sa": sa, "ea": ea, "sb": sb, "eb": eb,
-                   "sim": float(r.get("similarity") or 0), "pct": "", "syl": 0}
+            # rows flagged by scripts/post/flag_rows.py (frame, stock formula, mantra) only bridge
+            hidden = str(r.get("stock_phrase", "")).lower() == "true" or str(r.get("mantra", "")).lower() == "true"
+            yield {"layer": "hidden" if hidden else "semantic", "row": i, "fa": fa, "fb": fb, "sa": sa, "ea": ea, "sb": sb, "eb": eb,
+                   "sim": float(r.get("similarity") or 0), "pct": "", "syl": 0,
+                   "gsa": g[0], "gea": g[1], "gsb": g[2], "geb": g[3]}
 
 
 def read_surface(path, rename):
@@ -204,6 +217,7 @@ def read_surface(path, rename):
             fa, fb, sa, ea, sb, eb = canon(fid(r["file_a"]), fid(r["file_b"]), *sp)
             yield {"layer": "hidden" if hidden else "surface", "row": i, "fa": fa, "fb": fb,
                    "sa": sa, "ea": ea, "sb": sb, "eb": eb, "sim": float(r.get("score") or 0),
+                   "gsa": sa, "gea": ea, "gsb": sb, "geb": eb,
                    # identity_pct / syl_a / syl_b: add_identity_pct.py (absent in older surface CSVs)
                    "pct": float(r["identity_pct"]) if r.get("identity_pct") else "",
                    "syl": (_int(r.get("syl_a")) or 0) + (_int(r.get("syl_b")) or 0)}
@@ -267,7 +281,7 @@ def main():
             with open(os.path.join(tmp, f"{k:04d}.csv"), newline="", encoding="utf-8") as f:
                 for rec in csv.reader(f):
                     p = dict(zip(PIECE_FIELDS, rec))
-                    for c in ("src", "row", "sa", "ea", "sb", "eb"):
+                    for c in ("src", "row", "sa", "ea", "sb", "eb", "gsa", "gea", "gsb", "geb"):
                         p[c] = int(p[c])
                     p["sim"] = float(p["sim"])
                     p["pct"] = float(p["pct"]) if p["pct"] else ""

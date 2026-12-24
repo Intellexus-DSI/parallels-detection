@@ -121,7 +121,7 @@ The output CSV contains one row per match with the following columns:
 | `identity_pct` | The score as a percentage (0-100): the two matched passages re-aligned end to end, syllable by syllable, with the same scoring; identical syllables / alignment columns (each aligned pair and each gap is one column) * 100. 100 = the same syllables in the same order; it does not grow with length. Shown on the platform since Dec 2026 (the Tib team asked for both scores in %). |
 | `syl_a`, `syl_b` | Length of the match in syllables on each side (folio markers and shad not counted). |
 
-`scripts/reclassify_stock_phrases.py IN.csv -o OUT.csv` applies the shared-title and mantra-share rules (2026-11-30) to an existing output without re-running the matcher.
+`scripts/reclassify_stock_phrases.py IN.csv -o OUT.csv` applies the shared-title and mantra-share rules (2026-11-30) to an existing output without re-running the matcher. With `--visible` it also classifies the rows that are visible now: run it after adding a phrase to `stock_phrase_prefixes.txt` or to `stock_phrase_formulas.txt` (short formulas, which flag a match only when they are at least half of it).
 
 `scripts/add_identity_pct.py IN.csv -o OUT.csv` adds `identity_pct`, `syl_a`, `syl_b` to an output written before Dec 2026, same rows and order.
 

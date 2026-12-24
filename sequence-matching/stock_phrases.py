@@ -24,9 +24,9 @@ except ImportError:  # fall back to exact containment
     _fuzz = None
 
 
-def _load_discovered_prefixes() -> tuple:
+def _load_discovered_prefixes(path: str = _PREFIX_FILE) -> tuple:
     try:
-        with open(_PREFIX_FILE, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             phrases = {
                 line.rstrip("\n").strip() for line in f
                 if line.strip() and not line.startswith("#")
@@ -39,6 +39,13 @@ def _load_discovered_prefixes() -> tuple:
 
 
 _DISCOVERED_PREFIXES = _load_discovered_prefixes()
+
+# Short formulas the scholars report (stock_phrase_formulas.txt): they flag a
+# match only when they make up at least this share of it. See the file's note.
+_FORMULA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stock_phrase_formulas.txt")
+STOCK_FORMULA_MIN_SHARE = 0.5
+_FORMULAS = _load_discovered_prefixes(_FORMULA_FILE)
+_FORMULA_SYLLABLES = tuple(frozenset(p.split()) for p in _FORMULAS)
 # Cheap prefilter: a fuzzy hit at >=90 shares most syllables with the phrase,
 # so require at least half of a phrase's unique syllables before scoring it.
 _PREFIX_SYLLABLES = tuple(frozenset(p.split()) for p in _DISCOVERED_PREFIXES)
@@ -309,6 +316,8 @@ def classify_stock_phrase(text: str) -> tuple[bool, str | None]:
     if _DISCOVERED_PREFIXES:
         if _contains_discovered_phrase(_normalise_for_prefix(text)):
             return True, "discovered"
+    if _FORMULAS and formula_share(text) >= STOCK_FORMULA_MIN_SHARE:
+        return True, "discovered"
     share = mantra_share(text)
     if share > 0.0:
         # Sanskrit personal names (mkhan po, lo tsā ba) make translator
@@ -328,10 +337,10 @@ _VERSE_SPLIT = re.compile(r"/(?:[_\s]*/)+")
 _VERSE_TAIL = re.compile(r"/[_\s]*/\s*$")
 
 
-def is_verse(text: str) -> bool:
+def is_verse(text: str, single_foot: bool = True) -> bool:
     """Metered verse: >=2 feet delimited by double shads (// or /_/) with a
-    constant 7/9/11-syllable meter, or a single bare foot of exactly 7/9/11
-    syllables ending in a double shad."""
+    constant 7/9/11-syllable meter, or (single_foot) a single bare foot of
+    exactly 7/9/11 syllables ending in a double shad."""
     feet = [f.strip() for f in _VERSE_SPLIT.split(str(text)) if f.strip(" _")]
     counts = [len(f.replace("/", " ").replace("_", " ").split()) for f in feet]
     if len(feet) >= 2:
@@ -343,7 +352,7 @@ def is_verse(text: str) -> bool:
             target = max(set(full), key=full.count)
             if target in (7, 9, 11) and sum(c == target for c in full) / len(full) >= 0.7:
                 return True
-    return (len(feet) == 1 and counts[0] in (7, 9, 11)
+    return (single_foot and len(feet) == 1 and counts[0] in (7, 9, 11)
             and bool(_VERSE_TAIL.search(str(text))))
 
 
@@ -354,13 +363,232 @@ def classify_match_row(text_a: str, text_b: str) -> tuple[bool, str | None]:
     metrical line is composed text, not boilerplate — stock-phrase removal
     applies to prose only. A match whose two sides carry the same Tibetan
     title is never stock (shared_title): it shows the texts are one work.
+
+    Verse here needs two feet or more (2026-12-17). A lone foot of 7, 9 or 11
+    syllables that ends in a double shad is no evidence of metre, and the
+    commonest prose formulas have that shape: "bcom ldan 'das kyis gsungs pa
+    la mngon par bstod do//" (11), "'phags pa spyan ras gzigs dbang phyug la
+    phyag 'tshal lo//" (11). Exempted as "verse", they stayed visible although
+    listed (Tib team, 17 Dec 2026: "quite a lot of stock phrases still
+    included").
+
+    A long passage that merely CONTAINS a formula is not a formula
+    (holds_long_passage, 2026-12-24): it stays visible.
     """
     if shared_title(text_a, text_b):
         return False, None
     for text in (text_a, text_b):
-        if is_verse(text):
+        if is_verse(text, single_foot=False):
             continue
         is_stock, phrase_type = classify_stock_phrase(text)
+        if is_stock and phrase_type != "mantra" and holds_long_passage(text):
+            continue                    # mantras have their own share rule
         if is_stock:
             return True, phrase_type
     return False, None
+
+
+# --- Long passages that contain a formula (2026-12-24) ----------------------
+# The rules above ask whether a frame or a listed phrase occurs ANYWHERE in the
+# match. That is right for a match that is little more than the formula, but it
+# also hid whole shared chapters for one "bcom ldan 'das kyis bka' stsal pa" or
+# "le'u ... pa'o" inside them: on the Derge corpus 36k matches, among them 31 of
+# more than 1,000 syllables (D1347/D845, D691/D897). The semantic layer leaves
+# out what surface matching covers, so those passages showed nowhere (Orna,
+# 24 Dec 2026). A match keeps its flag unless formula and frame clauses are
+# less than half of it AND at least STOCK_MIN_REST_SYL other syllables remain:
+# the listed phrases are 50-character heads of longer formulas, so a short
+# remainder is usually the rest of the same formula (epithets of the Buddha,
+# the "blessed one was dwelling at" opening).
+STOCK_MAX_SHARE = 0.5
+STOCK_MIN_REST_SYL = 40
+
+
+def formulaic_share(text: str) -> tuple[float, int]:
+    """(share, syllables) of a text: the share of its syllables in frame clauses
+    (title, homage, chapter ending, colophon) or inside listed phrases, and its
+    length in syllables (markers stripped)."""
+    text = _PREFIX_MARKER.sub(" ", text)
+    translator = bool(_COLOPHON_PERSON.search(text))
+    frame, total, rest = 0, 0, []
+    for clause in _CLAUSE_SPLIT.split(text):
+        clause = clause.replace("_", " ").strip()
+        syl = len(clause.split())
+        total += syl
+        if syl and (_TITLE_LINE.search(clause) or _PHYAG_TSHAL_LO.search(clause) or _LEU.search(clause)
+                    or _BAM_PO.search(clause) or _RDZOGS.search(clause)
+                    or (translator and (_COLOPHON_PERSON.search(clause) or _COLOPHON_ACT.search(clause)))):
+            frame += syl
+        else:
+            rest.append(clause)
+    if not total:
+        return 0.0, 0
+    return (frame + discovered_share(" / ".join(rest)) * (total - frame)) / total, total
+
+
+def holds_long_passage(text: str) -> bool:
+    """True when a match contains a formula but is mostly something else."""
+    if _n_syllables(text) < STOCK_MIN_REST_SYL:
+        return False
+    share, n = formulaic_share(text)
+    return share < STOCK_MAX_SHARE and n * (1 - share) >= STOCK_MIN_REST_SYL
+
+
+# --- Semantic rows: frame, stock-phrase and mantra flags (2026-12-17) -------
+# The semantic layer had no flags, so the platform's "hide stock phrases /
+# mantras" filter only acted on surface matches (Tib team, 17 Dec 2026: with
+# the filter on, D832's top semantic matches were all mantras, and the title
+# of D805 matched the title of another "... zhus pa" text).
+# classify_semantic_row() gives a semantic row the same three values a surface
+# match has. A row side is a segment or a few (7-60 syllables) whose partner
+# is worded differently, so the surface rule "a listed phrase occurs anywhere"
+# is too wide here: the frame or formula must be what the side IS. A side is
+# split into clauses at the shad; frame clauses must hold at least
+# SEM_FRAME_MIN_SHARE of its syllables (a verse that ends in "... le'u ste
+# brgyad pa'o" stays a verse).
+#   opening         Sanskrit/Tibetan title line ("rgya gar skad du", "bod skad
+#                   du": always frame), or a homage ("... la phyag 'tshal lo")
+#                   at the head of a text or standing alone in prose
+#   colophon        translator colophon (a person cue and a translation verb),
+#                   or a person cue / "rdzogs so" at the tail of a text
+#   concluding      "<work> zhes bya ba / mdzad pa ... rdzogs so"
+#   chapter_ending  "le'u ste N pa'o", "le'u ... rdzogs so", a bam po marker
+#   discovered      listed stock phrases cover >= SEM_STOCK_MIN_SHARE of a
+#                   prose side (verse sides stay exempt, policy 2026-08-11)
+#   mantra          mantra syllables are >= MANTRA_MIN_SHARE of a side
+# A row is flagged when EITHER side qualifies: a title matched to ordinary
+# prose is no parallel either. Rows whose two sides carry the same Tibetan
+# title stay visible (shared_title), as in the surface layer.
+SEM_STOCK_MIN_SHARE = 0.5
+SEM_FRAME_MIN_SHARE = 0.5
+SEM_HEAD_CHARS = 1000        # "head of a text": the side starts this close to the file start
+SEM_TAIL_CHARS = 1500        # "tail of a text": the side ends this close to the file end
+SEM_SHORT_SYL = 16           # a homage standing alone
+
+_TITLE_LINE = re.compile(r"rgya\s+gar\s+(?:gyi\s+)?skad\s+du|bod\s+skad\s+du", re.I)
+_COLOPHON_PERSON = re.compile(
+    r"(?:rgya\s+gar|kha\s+che|bal\s+po)(?:\s+gyi|'i)\s+mkhan\s+po|lo\s*ts\+?t?sh?[aA]\s+ba|lo\s+ts[aA]\s+ba|lots\+tsha\s+ba"
+    r"|zhu\s+chen\s+gyi|paN\+Di\s*ta|pa\s*N\+Di\s*ta"
+)
+_COLOPHON_ACT = re.compile(r"bsgyur|zhus\s+te|gtan\s+la\s+phab")
+_RDZOGS = re.compile(r"(?<!yongs\ssu\s)rdzogs\s+(?:so|sho|s\+ho)(?![\w'+])", re.I)
+# what "rdzogs so" closes when it ends a work and not a sentence ("... yongs su rdzogs so")
+_WORK_WORD = re.compile(
+    r"(?:zhes|ces)\s+bya\s+ba|mdzad\s+pa|bskur\s+ba|\bmdo\b|\brgyud\b|gzungs|bstod\s+pa|sgrub\s+thabs"
+    r"|cho\s+ga|'grel|man\s+ngag|bstan\s+bcos|rtog\s+pa",
+    re.I,
+)
+_LEU_END = re.compile(r"'o\s*$|rdzogs\s+(?:so|sho|s\+ho)\s*$", re.I)
+_BAM_PO = re.compile(r"bam\s+po\s+(?:\S+\s+){0,3}(?:pa|po)(?![\w'+])", re.I)
+# a work's name before its bam po marker or homage ("... theg pa chen po'i mdo/ bam po dang po/")
+_TITLE_TAIL = re.compile(r"(?:\bmdo|\brgyud|gzungs)(?:\s+las)?\s*$", re.I)
+_CLAUSE_SPLIT = re.compile(r"/+")
+
+
+def _n_syllables(text: str) -> int:
+    return len(_normalise_for_prefix(text).split())
+
+
+def _phrase_cover(norm: str, phrases, phrase_syllables, threshold: float = FUZZY_THRESHOLD) -> float:
+    """Share of the normalized text's characters that lie inside the given
+    phrases, with the fuzzy containment of the surface rule."""
+    if not norm or not phrases:
+        return 0.0
+    text_syllables = set(norm.split())
+    covered = bytearray(len(norm))
+    for phrase, phrase_syls in zip(phrases, phrase_syllables):
+        if len(text_syllables & phrase_syls) * 2 < len(phrase_syls):
+            continue
+        i = norm.find(phrase)
+        if i >= 0:
+            lo, hi = i, i + len(phrase)
+        elif _fuzz is not None:
+            al = _fuzz.partial_ratio_alignment(phrase, norm, score_cutoff=threshold)
+            if al is None:
+                continue
+            lo, hi = al.dest_start, al.dest_end
+        else:
+            continue
+        covered[lo:hi] = b"\x01" * (hi - lo)
+    return sum(covered) / len(norm)
+
+
+def formula_share(text: str) -> float:
+    """Share of the text (markers stripped) made up of the short formulas of
+    stock_phrase_formulas.txt. 0.0 = none occurs."""
+    return _phrase_cover(_normalise_for_prefix(text), _FORMULAS, _FORMULA_SYLLABLES)
+
+
+def discovered_share(text: str) -> float:
+    """Share of the text's characters (markers stripped) that lie inside
+    confirmed stock phrases (cluster prefixes and short formulas). 0.0 = no
+    listed phrase occurs."""
+    return _phrase_cover(_normalise_for_prefix(text), _DISCOVERED_PREFIXES + _FORMULAS,
+                         _PREFIX_SYLLABLES + _FORMULA_SYLLABLES)
+
+
+def _frame_type(text: str, at_head: bool, at_tail: bool, verse: bool, n_syl: int):
+    """(type, share): the frame type of the side's frame clauses and the share
+    of the side's syllables they hold. (None, 0.0) when it has none."""
+    if _TITLE_LINE.search(text):
+        return "opening", 1.0
+    translator = bool(_COLOPHON_PERSON.search(text) and _COLOPHON_ACT.search(text))
+    homage_ok = at_head or (not verse and n_syl <= SEM_SHORT_SYL)
+    found, frame_syl, total, title_syl = None, 0, 0, 0
+    for clause in _CLAUSE_SPLIT.split(_PREFIX_MARKER.sub(" ", text)):
+        clause = clause.replace("_", " ").strip()
+        syl = len(clause.split())
+        if not syl:
+            continue
+        total += syl
+        if translator and (_COLOPHON_PERSON.search(clause) or _COLOPHON_ACT.search(clause)):
+            t = "colophon"
+        elif at_tail and (_COLOPHON_PERSON.search(clause) or _RDZOGS.search(clause)):
+            t = "colophon"
+        elif _LEU.search(clause) and _LEU_END.search(clause):
+            t = "chapter_ending"
+        elif _BAM_PO.search(clause):
+            t = "chapter_ending"
+        elif _RDZOGS.search(clause) and _WORK_WORD.search(clause):
+            t = "concluding"
+        elif homage_ok and _PHYAG_TSHAL_LO.search(clause):
+            t = "opening"
+        else:
+            if _TITLE_TAIL.search(clause):
+                title_syl += syl
+            continue
+        found = found or t
+        frame_syl += syl
+    # the work's name counts as frame only next to another frame clause
+    return (found, (frame_syl + title_syl) / total) if found and total else (None, 0.0)
+
+
+def classify_semantic_side(text: str, at_head: bool = False, at_tail: bool = False):
+    """Type of one side of a semantic row (see the note above), or None.
+    at_head / at_tail: the side lies at the head / tail of its text."""
+    if not text or not text.strip(" _/\n"):
+        return None
+    verse = is_verse(text, single_foot=False)
+    frame, share = _frame_type(text, at_head, at_tail, verse, _n_syllables(text))
+    if frame and share >= SEM_FRAME_MIN_SHARE:
+        return frame
+    if not verse and discovered_share(text) >= SEM_STOCK_MIN_SHARE:
+        return "discovered"
+    if mantra_share(text) >= MANTRA_MIN_SHARE:
+        return "mantra"
+    return None
+
+
+def classify_semantic_row(text_a: str, text_b: str, head_a: bool = False, tail_a: bool = False,
+                          head_b: bool = False, tail_b: bool = False):
+    """(stock_phrase, mantra, stock_phrase_type) of a semantic row, the three
+    values a surface match carries. Type from side a, then side b."""
+    if shared_title(text_a, text_b):
+        return False, False, ""
+    for text, head, tail in ((text_a, head_a, tail_a), (text_b, head_b, tail_b)):
+        t = classify_semantic_side(text, head, tail)
+        if t == "mantra":
+            return False, True, ""
+        if t:
+            return True, False, t
+    return False, False, ""

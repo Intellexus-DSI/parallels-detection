@@ -96,6 +96,23 @@ against their partner row), core_trim2 → row_refine:
 The same rows were used to set the thresholds: confirm on new review rounds before
 tightening further.
 
+## trim_spans.py (marked spans)
+
+Same scholar line marks as above, on the rows of the corpus run of 2026-12-02 that match a
+reviewed row (63 of 80 reviewed rows; two rounds reviewed some rows twice). Character level,
+text of a neighbouring row (LINK) counted as wrong:
+
+| Pair | precision, whole segments → trimmed | recall |
+|---|---|---|
+| D829 ↔ D106 (prose) | 0.65 → 0.70 | 0.99 → 0.96 |
+| D1127 ↔ D2644 (verse, not trimmed) | 0.90 | 0.96 |
+
+Without the two guards (a side keeps 7 syllables; a cut that leaves one side more than twice as
+long as the other is undone) D829 ↔ D106 reaches 0.74 / 0.94, but on the corpus the share of rows
+with one side over twice as long as the other rises (2,122-row sample: 11.6% untrimmed, 19.6%
+without guards, 9.2% with them). Trimming the verse pair as well gave 0.91 / 0.92, hence the verse exemption. The clause states come
+from thresholds set on these same rows, so this is not an independent test.
+
 ## row_recut.py (row boundaries)
 
 Added 2026-11-16 after Orna's note on D3319 ↔ D3454: where segment boundaries are out of

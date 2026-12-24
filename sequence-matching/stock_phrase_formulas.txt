@@ -1,0 +1,10 @@
+# Short stock formulas reported by the scholars (normalized, one per line).
+#
+# Unlike the cluster prefixes in stock_phrase_prefixes.txt, a formula here flags a match only
+# when it makes up at least half of the match (STOCK_FORMULA_MIN_SHARE in stock_phrases.py):
+# a formula of five or six syllables also stands at the head of long shared passages, and
+# those are parallels. Measured 2026-12-17 on the Derge surface layer for the first entry:
+# 34,072 visible matches contain it; in 10,485 of them it is less than half of the match.
+#
+# 2026-12-17, Jingyi (Tib team feedback): shown as a 100% surface match between D829 and D108
+bcom ldan 'das kyis bka' stsal pa

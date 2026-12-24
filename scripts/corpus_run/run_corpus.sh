@@ -55,8 +55,11 @@
 #   enrich      enrichers on the rows (template, mapping type, semantic tier, ...)
 #   merge       output/: rows.csv (semantic), rows_near_quote.csv, rows_surface.csv, zones.csv,
 #               ranked_scores.csv — text-free, char offsets into CORPUS
+#   flags       flag_rows.py: stock_phrase / mantra / stock_phrase_type on the three rows files
+#               (titles, homages, colophons, chapter endings, stock formulas, mantras)
 #   merged      merge_matches.py: output/merged_matches.csv + merged_members.csv (whole
-#               parallels from semantic rows + surface matches, for the platform)
+#               parallels from semantic rows + surface matches, for the platform; flagged
+#               rows only bridge)
 set -uo pipefail
 [ $# -eq 1 ] || { sed -n '2,/^set -/p' "$0" | grep "^#"; exit 2; }
 ROOT=$(mkdir -p "$1" && readlink -f "$1")
@@ -195,6 +198,19 @@ stage enrich $PY scripts/corpus_run/corpus_zone_driver.py enrich --workdir "$ZW"
     --template-index "$TEMPLATE" --jobs 16
 stage merge $PY scripts/corpus_run/corpus_zone_driver.py merge --workdir "$ZW" -o "$OUT" --offsets "$LOOKUP" \
     --exclude-index "$IDX" --coverage "$COVERAGE"
+trim() {    # spans end at the aligned clauses, not at the segment edges
+    for f in rows rows_near_quote rows_surface; do
+        $PY scripts/post/trim_spans.py "$OUT/$f.csv" --segments "$SEG" --offsets "$LOOKUP" --corpus "$CORPUS" \
+            -o "$OUT/$f.csv" --jobs "$CPU_WORKERS" || return 1
+    done
+}
+stage trim trim
+flags() {   # frame / stock-phrase / mantra flags on the semantic rows, as the surface layer has them
+    for f in rows rows_near_quote rows_surface; do
+        $PY scripts/post/flag_rows.py "$OUT/$f.csv" --corpus "$CORPUS" -o "$OUT/$f.csv" --jobs "$CPU_WORKERS" || return 1
+    done
+}
+stage flags flags
 stage merged $PY scripts/corpus_run/merge_matches.py --semantic "$OUT/rows.csv" --surface "$SEQ" \
     ${SPLIT_MAP:+--split-mapping "$SPLIT_MAP"} -o "$OUT/merged_matches.csv" \
     --members "$OUT/merged_members.csv" --shards 128

@@ -316,3 +316,136 @@ def test_bsgyur_alone_is_not_a_colophon_cue():
     text = ("oM A hUM zhes brjod de 'od du bsgyur nas rang gi snying gar bstim par bya'o/_/de nas "
             "lha'i sku dang gsung dang thugs la bsam gtan gyi rim pa bzhin du bsgom par bya ste/_/")
     assert classify_stock_phrase(text)[1] != "colophon"
+
+
+# --- semantic rows (2026-12-17, Tib team feedback) --------------------------
+from stock_phrases import classify_semantic_row, classify_semantic_side, discovered_share  # noqa: E402
+
+D805_TITLE = ("rgya gar skad du/_/Ar+ya su bA hu pa ri pr-its+tshA nA ma tan+t+ra/_/bod skad du/_/"
+              "'phags pa dpung bzang gis zhus pa zhes bya ba'i rgyud")
+D165_TITLE = "rgya gar skad du/_Ar+ya k+she mang ka ra pa ri pr-its+tshA nA ma ma hA yA na sU tra/_bod skad du"
+D832_MANTRA = "o~M sarba ta thA ga ta ma hA bA ka badzra swa b+hA ba At+ma ko\\u0f85ha~M"
+D1233_MANTRA = "oM sarba ta thA ga tA b+hi She ka badzra swa b+hA wAt+ma ko\\u0f85haM zhes pa'o"
+VERSE = ("smra ba mchog gis gsungs pa de/_/nyon mongs bdud ni gzhom pa'i phyir/_/"
+         "rnal 'byor pa rnams rtag tu bsgom/_/stong pa nyid kyi le'u ste brgyad pa'o")
+
+
+def test_semantic_title_rows_are_opening():
+    # the title of D805 matched to the title of another "... zhus pa" text (RS, 17 Dec 2026)
+    assert classify_semantic_row(D805_TITLE, D165_TITLE) == (True, False, "opening")
+
+
+def test_semantic_mantra_rows_are_mantra():
+    # D832 <-> D1233, shown at 90.3% with "hide both" on (JY, 17 Dec 2026)
+    assert classify_semantic_row(D832_MANTRA, D1233_MANTRA) == (False, True, "")
+
+
+def test_semantic_homage_needs_head_or_short_prose():
+    homage = "thams cad mkhyen pa la phyag 'tshal lo"
+    assert classify_semantic_side(homage) == "opening"
+    litany = "thub pa sprul pa'i sku la phyag 'tshal lo/_/thub pa dpag med 'phro la phyag 'tshal lo"
+    assert classify_semantic_side(litany) is None            # a hymn's lines are its content
+    assert classify_semantic_side(litany, at_head=True) == "opening"
+
+
+@pytest.mark.parametrize("text", [
+    "gsang ba'i snying po de kho na nyid nges pa las dam tshig gi le'u ste bcu dgu pa'o",
+    "gsang ba bstan pa'i rgyud las sgrub pa po gang zag bstan pa'i le'u ste dang po'o",
+    "cho ga'i le'u ste drug pa rdzogs so",
+    "sangs rgyas rmad ga cad ces bya ba shin tu rgyas pa chen po'i mdo/_/bam po nyi shu lnga pa",
+])
+def test_semantic_chapter_endings(text):
+    assert classify_semantic_side(text) == "chapter_ending"
+
+
+def test_semantic_frame_must_be_most_of_the_side():
+    # three verse lines and a chapter ending: the verse is the content
+    assert classify_semantic_side(VERSE) is None
+
+
+@pytest.mark.parametrize("text", [
+    "rgya gar gyi mkhan po su ren dra bo d+hi dang /_zhu chen gyi lo tsA ba ban+de ye shes sdes bsgyur cing zhus te gtan la phab pa'o",
+    "kha che'i mkhan po dz+nyA na shrI dang /_lo tsA ba dge slong chos kyi brtson 'grus kyis bsgyur ba'o",
+])
+def test_semantic_translator_colophon(text):
+    assert classify_semantic_side(text) == "colophon"
+
+
+def test_semantic_rdzogs_so_is_colophon_only_at_the_tail():
+    end = "slob dpon 'phags pa klu sgrub kyis mdzad pa rdzogs so"
+    assert classify_semantic_side(end, at_tail=True) == "colophon"
+    assert classify_semantic_side(end) == "concluding"
+    # "is completed" in running prose is not a frame
+    assert classify_semantic_side("pha rol tu phyin pa drug yongs su rdzogs so", at_tail=False) is None
+
+
+def test_semantic_stock_phrase_needs_half_the_side():
+    formula = "bcom ldan 'das la 'di skad ces gsol to"
+    assert discovered_share(formula) >= 0.9
+    assert classify_semantic_side("de nas " + formula) == "discovered"
+    long_side = formula + "/_bcom ldan 'das rgyu gang yang gzugs sna tshogs kyi mtshan nyid sgyu ma lta bur snang bar bgyid pa ma mchis so"
+    assert classify_semantic_side(long_side) is None
+
+
+def test_semantic_ordinary_rows_stay_visible():
+    a = "dngos po rnams sgyu ma lta bu ma lags so"
+    b = "chos thams cad ni sgyu ma lta bu de cir yang 'gyur ba lags so"
+    assert classify_semantic_row(a, b) == (False, False, "")
+
+
+# --- short formulas (stock_phrase_formulas.txt, 2026-12-17) -----------------
+from stock_phrases import formula_share  # noqa: E402
+
+
+def test_short_formula_flags_a_match_it_fills():
+    # D829 <-> D108, shown as a 100% surface match (JY, 17 Dec 2026)
+    text = "ji lta bu lags/_bcom ldan 'das kyis bka' stsal pa/"
+    assert formula_share(text) >= 0.5
+    assert classify_match_row(text, text) == (True, "discovered")
+
+
+def test_short_formula_at_the_head_of_a_long_passage_stays_visible():
+    text = ("bcom ldan 'das kyis bka' stsal pa dge slong dag sha ri'i bu nyid kyis las tshogs rnyed pa rkyen "
+            "yongs su bsgyur ba 'od pa bzhin du nye bar gnas pa gdon mi za ba")
+    assert 0 < formula_share(text) < 0.5
+    assert classify_match_row(text, text) == (False, None)
+
+
+@pytest.mark.parametrize("text", [
+    "bcom ldan 'das kyis gsungs pa la mngon par bstod do//_//",          # 11 syllables
+    "pa 'jam dpal gzhon nur gyur pa la phyag 'tshal lo/_/",               # 11
+    "'phags pa spyan ras gzigs dbang phyug la phyag 'tshal lo/_/",        # 11
+])
+def test_lone_prose_formula_of_verse_length_is_stock(text):
+    # one foot of 7/9/11 syllables is no evidence of metre (2026-12-17): these listed
+    # formulas were exempted as "verse" and stayed visible in the surface layer
+    assert is_verse(text) and not is_verse(text, single_foot=False)
+    assert classify_match_row(text, text) == (True, "discovered")
+
+
+
+def test_two_feet_of_verse_stay_exempt():
+    # the formula as one line of a 9-syllable stanza: composed text (policy 2026-08-11)
+    verse = "de nas bcom ldan 'das la 'di skad gsol/_/bcom ldan bdag ni byang chub sems dpa' ste/_/"
+    assert is_verse(verse, single_foot=False)
+    assert classify_match_row(verse, verse) == (False, None)
+
+
+# --- Long passages that contain a formula (Orna, 24 Dec 2026) ---------------
+_PASSAGE = " ".join(f"tshig{i} don{i} sems{i} chos{i} lam{i}/" for i in range(12))        # 60 syllables
+
+
+@pytest.mark.parametrize("formula", [
+    "'dul ba'i gzhi las le'u bcu gcig pa'o/",
+    "'phags pa spyan ras gzigs dbang phyug la phyag 'tshal lo/ 'di skad bdag gis thos pa/",
+])
+def test_long_passage_with_a_formula_inside_stays_visible(formula):
+    alone = classify_match_row(formula, formula)
+    assert alone[0]
+    text = _PASSAGE + " " + formula + " " + _PASSAGE
+    assert classify_match_row(text, text) == (False, None)
+
+
+def test_formula_with_a_short_remainder_stays_hidden():
+    text = "'dul ba'i gzhi las le'u bcu gcig pa'o/ " + " ".join(f"tshig{i}" for i in range(20))
+    assert classify_match_row(text, text) == (True, "chapter_ending")
