@@ -124,6 +124,14 @@ scholar).
    leaving its places out would make it look rare (S. Jia, 16 Dec. 2026). Such places stay
    as 'also in (one word)' rows and are counted in the entry's 'Places' column. Only a
    wording a scholar calls a stock phrase (label N) goes on the formula list.
+   On 'Sources' column P has three answers, 'Worth showing? (yes/secondary/no)': 'secondary'
+   is a real parallel with the same source as its entry's main row, shown when the reader
+   opens the entry (S. Jia, 22 Dec. 2026). A commentary on the very sūtra that is the main
+   row, which only repeats it, has the layer 'also in (same sūtra)' and gets 'secondary'
+   from the program (`same_sutra`); a scholar's mark replaces it, and `skt_labels` does not
+   read the program's own 'secondary' back as a mark. 'no' on a real parallel (S / Q / T)
+   of an earlier return is carried as 'secondary'. 'One word' is claimed only where both
+   e-texts write the wording as one word and it is not a whole sūtra (`one_word`).
    The search has two passes. The first seeds from distinctive wording only (syllable grams
    in at most `MAX_OCC` = 40 sections); its hits make the entries. The second also seeds
    from common wording (up to `WIDE_OCC` = 300 sections) and only adds hits (`wide` = 1 in

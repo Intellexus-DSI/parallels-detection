@@ -43,7 +43,8 @@ import skt_config  # noqa: E402
 import skt_stock  # noqa: E402
 
 LETTERS = re.compile(r"[^a-zāīūṛṝḷḹṃḥṅñṭḍṇśṣ]")
-LAB, WORTH, COM = "Label (S/Q/T/N)", "Worth showing? (yes/no)", "Comment"
+LAB, WORTH, COM = "Label (S/Q/T/N)", "Worth showing?", "Comment"   # WORTH: start of the header
+SECONDARY, SAME_SUTRA = "secondary", "also in (same sūtra)"
 SURFACE = ("Shared wording", "Short overlaps", "Stock formulas")
 SEMANTIC = ("Semantic rows", "Shared vocabulary", "Semantic pairs", "Weaker pairs (mutual best)")
 REPEATED = ("Repeated wording",)
@@ -59,6 +60,24 @@ def letters(t):
 
 def cols(hdr, name):
     return [i for i, h in enumerate(hdr) if h == name]
+
+
+def worth_col(hdr):
+    """The 'Worth showing? (yes/no)' column, whatever answers its header offers
+    ('Sources': 'Worth showing? (yes/secondary/no)' since 24 Dec. 2026)."""
+    return next((i for i, h in enumerate(hdr) if str(h or "").startswith(WORTH)), None)
+
+
+def worth_in(hdr, m):
+    """What a mark's 'Worth showing?' is in a sheet with this header. Where the sheet offers
+    'secondary', a 'no' on a real parallel (label S / Q / T) is that: the row is not needed
+    beside its main row but it is a parallel and stays (S. Jia, 16 and 22 Dec. 2026). 'no'
+    with N (not a parallel) stays 'no'."""
+    w = m["worth"]
+    if SECONDARY in str(hdr[worth_col(hdr)]) and w.strip().lower() == "no" \
+            and m["label"].strip().upper() in ("S", "Q", "T"):
+        return SECONDARY
+    return w
 
 
 def sides(hdr):
@@ -180,12 +199,16 @@ def carry(ret_path, tag, targets, compare_dir, only=None, suffix=""):
         hdr, rows = rows[0], rows[1:]
         rows = [v + [None] * (len(hdr) - len(v)) for v in rows]
         il = hdr.index(LAB) if LAB in hdr else None
-        iw = hdr.index(WORTH) if WORTH in hdr else None
+        iw = worth_col(hdr)
         ic = hdr.index(COM)
         for v, (ks, loose) in zip(rows, row_keys(sheet, hdr, rows, True)):
             lab = plain(v[il]) if il is not None else ""
             worth = plain(v[iw]) if iw is not None else ""
             com = plain(v[ic])
+            # 'secondary' alone on a commentary on the entry's own sūtra is what the program
+            # wrote there (make_sources_xlsx.same_sutra), not a mark of the scholar
+            if not lab and not com and worth == SECONDARY and plain(v[1]) == SAME_SUTRA:
+                continue
             if lab or worth or com:
                 marks.append(dict(sheet=sheet, no=plain(v[0]), label=lab, worth=worth, comment=com,
                                   keys=ks, loose=loose, family=fam))
@@ -224,9 +247,10 @@ def carry(ret_path, tag, targets, compare_dir, only=None, suffix=""):
                 continue
             hit["used"] = True
             sheet, r, hdr = hit["sheet"], hit["r"], hit["hdr"]
-            il, iw, ic = hdr.index(LAB), hdr.index(WORTH), hdr.index(COM)
+            il, iw, ic = hdr.index(LAB), worth_col(hdr), hdr.index(COM)
+            m["worth_new"] = worth_in(hdr, m)
             r[il].value = m["label"] or r[il].value
-            r[iw].value = m["worth"] or r[iw].value
+            r[iw].value = m["worth_new"] or r[iw].value
             r[ic].value = f"{m['comment']} ({tag}{how})" if m["comment"] else f"(marked {tag}{how})"
             m["place"] = f"{os.path.basename(path)} / {sheet} #{r[0].value}"
             found += 1
@@ -240,10 +264,10 @@ def carry(ret_path, tag, targets, compare_dir, only=None, suffix=""):
     csv_path = os.path.join(compare_dir, f"labels_{stem}.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["sheet", "no", "label", "worth", "comment", "new place"])
+        w.writerow(["sheet", "no", "label", "worth", "comment", "new place", "worth in new file"])
         for m in marks:
             w.writerow([m["sheet"], m["no"], m["label"], m["worth"], m["comment"],
-                        m.get("place", "not found")])
+                        m.get("place", "not found"), m.get("worth_new", "")])
     n_stock = sum(1 for m in marks if m.get("place", "").startswith("not shown"))
     print(f"[labels] {os.path.basename(ret_path)}: {len(marks)} marked rows, {found} carried"
           + (f", {n_stock} now set apart as stock formulas" if n_stock else "") + f"; -> {csv_path}")

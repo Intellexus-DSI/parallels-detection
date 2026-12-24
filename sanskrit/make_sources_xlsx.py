@@ -27,6 +27,7 @@ matches cut at Abhidharma sentence ends, one-word stock matches dropped, 9 Dec. 
 """
 import argparse
 import csv
+import difflib
 import json
 import os
 import re
@@ -48,7 +49,7 @@ from normalise import norm_for_match  # noqa: E402
 import skt_stock  # noqa: E402
 
 DATE = "2026-12-09"         # date of the sources search (hits folder)
-VERSION, OUT_DATE = "v12", "2026-12-17"
+VERSION, OUT_DATE = "v13", "2026-12-24"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
 HITS = os.path.join(RUN, "shanshan", f"sources_{DATE}")
 OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
@@ -61,6 +62,13 @@ SUB_FONT = Font(italic=True, color="555555")
 FILL_MAIN, FILL_ABHI = PatternFill("solid", fgColor="EAF2FB"), PatternFill("solid", fgColor="FBEAEA")
 SIDE_NAME = {"Text A": "Abhidharma text", "Text B": "Grammatical text"}
 LABEL_COLS = ["Label (S/Q/T/N)", "Worth showing? (yes/no)", "Comment"]
+# 'Sources' has main rows and the other places of their wording under them, so a third answer:
+# 'secondary' = a real parallel with the same source as the main row, to be shown when the
+# reader opens the entry (S. Jia, 21-22 Dec. 2026: her "no and yes"). 'no' on a real parallel
+# (label S / Q / T) of an earlier return is read as 'secondary' (skt_labels.carry).
+SOURCE_LABEL_COLS = [LABEL_COLS[0], "Worth showing? (yes/secondary/no)", LABEL_COLS[2]]
+SECONDARY = "secondary"
+SAME_SUTRA, ONE_WORD = "also in (same sūtra)", "also in (one word)"
 STRONG, NEW_SYL = 20.0, 6
 JOIN_OVERLAP = 0.5        # hits share >= half of the shorter Abhidharma span -> one entry
 WEAK_ROOT = 16.0          # A / V attributions below this score are shown with "(?)"
@@ -134,7 +142,7 @@ def fix_ref(text_name, ref, passage):
 # ------------------------------------------------------------------ sheet helpers
 def new_sheet(wb, title, header, widths, labels=True):
     ws = wb.create_sheet(title)
-    ws.append(header + (LABEL_COLS if labels else []))
+    ws.append(header + ((labels if isinstance(labels, list) else LABEL_COLS) if labels else []))
     for c in ws[1]:
         c.font, c.alignment = BOLD, WRAP
     for k, w in enumerate(widths + ([8, 9, 30] if labels else [])):
@@ -148,10 +156,10 @@ def col(k):
     return chr(64 + k) if k <= 26 else "A" + chr(64 + k - 26)
 
 
-def add_validation(ws, ncols, nrows):
+def add_validation(ws, ncols, nrows, worth='"yes,no"'):
     if nrows < 2:
         return
-    for k, opts in ((ncols - 2, '"S,Q,T,N"'), (ncols - 1, '"yes,no"')):
+    for k, opts in ((ncols - 2, '"S,Q,T,N"'), (ncols - 1, worth)):
         v = DataValidation(type="list", formula1=opts, allow_blank=True)
         ws.add_data_validation(v)
         v.add(f"{col(k)}2:{col(k)}{nrows}")
@@ -189,15 +197,74 @@ def thin(h):
     return len(content) == 0 or (len(content) == 1 and len(syllabify(content)[0]) < THIN_SYL)
 
 
-def one_word(h):
+def _letters(w):
+    return norm_for_match(w)
+
+
+def gram_words(h):
+    """The matched words of the grammatical wording besides particles."""
+    words = h.get("gram_wording", "").split()
+    if h.get("gram_match0", "") != "":
+        words = words[int(h["gram_match0"]):int(h["gram_match1"])]
+    return [w for w in words if _letters(w) and _letters(w) not in EDGE_STOP]
+
+
+def split_in_grammar(h):
+    """The one Abhidharma word stands as two or more words in the grammatical text
+    ('yathāsaṃkhyamanudeśo' = 'yathāsaṅkhyam anudeśaḥ', A 1.3.10): the Abhidharma e-text
+    lacks the word division there, so the match is not one word (S. Jia, 22 Dec. 2026)."""
+    a = _letters(content_words(h)[0])
+    g = [_letters(w) for w in gram_words(h)]
+    ratio = lambda t: difflib.SequenceMatcher(None, a, t, autojunk=False).ratio()
+    one = max((ratio(w) for w in g), default=0)
+    more = max((ratio("".join(g[i:j])) for i in range(len(g)) for j in range(i + 2, len(g) + 1)),
+               default=0)
+    return more >= SAME_WORDING and more > one
+
+
+def whole_root(h):
+    """An A / V hit whose matched words are the whole sūtra / vārttika besides particles:
+    the sūtra itself is quoted ('namaḥsvastisvāhāsvadhālaṃvaṣaḍyogāc ceti' = A 2.3.16
+    'namaḥ-svasti-svāhā-svadhā-'laṃ-vaṣaḍ-yogāc ca'), however few words it has."""
+    if h["gram"] not in ("A", "V") or h.get("gram_match0", "") == "":
+        return False
+    words = h["gram_wording"].split()
+    out = words[:int(h["gram_match0"])] + words[int(h["gram_match1"]):]
+    return not [w for w in out if _letters(w) and _letters(w) not in EDGE_STOP]
+
+
+def same_sutra(h, main):
+    """The main row of which `h` only repeats the wording because it comments on it: `h` is
+    a later text on the very sūtra that the main row is (A) or is a vārttika on (V), and it
+    shares with the Abhidharma text no more than that main row does (fewer than NEW_SYL
+    syllables beyond it). Such a row is a parallel 'at the same level' as the sūtra and not a
+    second source (S. Jia, 21 Dec. 2026: Kāśikā and Padamañjarī on A 2.3.16 under the
+    Sphuṭārthā's quotation of A 2.3.16): Layer 'also in (same sūtra)', 'secondary' by
+    default. A commentary that shares more than the sūtra itself stays a plain 'also in'."""
+    for m in main:
+        if m["gram"] in ("A", "V") and h is not m and h["sutra"] == m["sutra"] \
+                and RANK[h["gram"]] > RANK[m["gram"]]:
+            extra = max(0, m["abhi_syl0"] - h["abhi_syl0"]) + max(0, h["abhi_syl1"] - m["abhi_syl1"])
+            if extra < NEW_SYL:
+                return m
+    return None
+
+
+def one_word(h, main=()):
     """The match is one word alone (of >= THIN_SYL syllables, else thin() dropped it): a term
     or a list name taken up on its own, 'mayūravyaṃsakāditvāt' under ten other sūtras,
     'pūrvatrāsiddham', 'kugatiprādayaḥ'. Such a place is a real parallel, only a routine one
     (S. Jia, 16 Dec. 2026: label T, 'not worth showing', and NOT a stock phrase): it stays in
     its entry, marked in 'Layer' and counted in 'Places', because without it a reader would
     take the wording for rare. This describes the match and is no judgement: of her 13 marked
-    one-word places under 'mayūravyaṃsakādiṣu' two are worth showing."""
-    return len(content_words(h)) == 1
+    one-word places under 'mayūravyaṃsakādiṣu' two are worth showing.
+    Not one word (S. Jia, 22 Dec. 2026): a whole sūtra or vārttika, however it is written
+    (whole_root), a word that the grammatical text writes as two (split_in_grammar), and,
+    with `main` given, a commentary that repeats such a main row (same_sutra)."""
+    if len(content_words(h)) != 1 or whole_root(h) or split_in_grammar(h):
+        return False
+    m = same_sutra(h, main)
+    return one_word(m) if m is not None else True
 
 
 def places_note(main, rest, listed=True):
@@ -209,7 +276,7 @@ def places_note(main, rest, listed=True):
     for h in main + rest:
         by[h["gram"]].add(h["sec"])
     for g, sec in {(h["gram"], h["sec"]) for h in main + rest}:
-        if all(one_word(h) for h in main + rest if (h["gram"], h["sec"]) == (g, sec)):
+        if all(one_word(h, main) for h in main + rest if (h["gram"], h["sec"]) == (g, sec)):
             single.add((g, sec))
     n = sum(len(v) for v in by.values())
     note = f"{n} place{'s' if n != 1 else ''}"
@@ -425,7 +492,8 @@ def sources_sheet(wb, hits, abhi, a_text):
     hdr = ["Entry", "Layer", "Abhidharma text", "Lines", "Ref", "Abhidharma wording",
            "Abhidharma passage", "Grammatical text", "Where", "Sūtra (A)", "Lines",
            "Grammatical wording", "Context", "Score"]
-    ws = new_sheet(wb, "Sources", hdr, [6, 9, 14, 9, 11, 40, 50, 13, 15, 28, 9, 40, 50, 6])
+    ws = new_sheet(wb, "Sources", hdr, [6, 9, 14, 9, 11, 40, 50, 13, 15, 28, 9, 40, 50, 6],
+                   labels=SOURCE_LABEL_COLS)
     # after the label columns, so that these keep the letters O / P / Q of every earlier file
     # (the scholars cite them by letter)
     ip = len(hdr) + len(LABEL_COLS) + 1
@@ -462,12 +530,17 @@ def sources_sheet(wb, hits, abhi, a_text):
                 + [(c, FILL_MAIN) for c in range(8, 15)])
             n += 1
         for h in rest if listed else ():
-            put(ws, n, [e, "also in (one word)" if one_word(h) else "also in", "", "", "",
+            same = same_sutra(h, main) is not None
+            layer = SAME_SUTRA if same else ONE_WORD if one_word(h, main) else "also in"
+            # a commentary on the entry's own sūtra is 'secondary' unless the scholar says
+            # otherwise: set here, overwritten by her mark (skt_labels.carry)
+            put(ws, n, [e, layer, "", "", "",
                         h["abhi_wording"], "", NAME[h["gram"]],
                         where(h, a_text), a_text.get(h["sutra"], ""), h["lines"],
-                        gram_cell(h), h["gram_context"], h["score"]], sub=True)
+                        gram_cell(h), h["gram_context"], h["score"]]
+                + ["", SECONDARY if same else ""], sub=True)
             n += 1
-    add_validation(ws, len(hdr) + 3, n - 1)
+    add_validation(ws, len(hdr) + 3, n - 1, worth='"yes,secondary,no"')
     ws.auto_filter.ref = f"A1:{col(ip)}{n - 1}"
     return kept
 
@@ -576,6 +649,34 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v13, 24 Dec 2026)",
+     "Sheet 'Sources', after S. Jia's notes of 21 and 22 Dec. The entries, the rows and their "
+     "order are those of v12; only 'Layer', column P and some 'Places' cells differ. "
+     "(1) Column P, 'Worth showing?', has a third answer: 'secondary' = a real parallel that "
+     "has the same source as the main row of its entry. A reader who wants the source does "
+     "not need it; a reader who wants to see where else the wording stands, or how a sūtra is "
+     "explained, opens the entry and finds it. Nothing is removed because of column P, "
+     "whatever the answer. 'no' is left for wording that is not a parallel (label N). The 11 "
+     "rows marked T with 'no' on 14 Dec are shown as 'secondary'. "
+     "(2) Layer 'also in (same sūtra)': a commentary on the very sūtra (or vārttika) that is "
+     "the main row, which repeats it because it comments on it (61 rows in 30 entries; e.g. "
+     "the Kāśikā and the Padamañjarī on A 2.3.16 under the Sphuṭārthā's "
+     "'namaḥsvastisvāhāsvadhālaṃvaṣaḍyogāc ceti'). The program writes 'secondary' in column P "
+     "of these rows; a mark of the scholar replaces it (two of them have 'yes' from 14 Dec). "
+     "A commentary on the same sūtra that shares MORE with the Abhidharma text than the "
+     "sūtra itself (six syllables or more beyond it) is not put in this layer: it stays "
+     "'also in' (5 rows, e.g. the Nyāsa on A 2.3.5 under 'atra kālādhvanor atyantasaṃyoge "
+     "dvitīyā bhavati'). 'secondary' says how a row stands to the source, not how "
+     "interesting it is: a secondary row can be marked 'yes'. "
+     "(3) 'also in (one word)' is used more narrowly (it stood on rows that quote a whole "
+     "sūtra). Not 'one word': a whole sūtra or vārttika, however few words it has (A 2.3.16 "
+     "is two words, the compound and 'ca'); a word that the grammatical e-text writes as two "
+     "or more words, because the word division is then missing in the Abhidharma e-text "
+     "('yathāsaṃkhyamanudeśo' = 'yathāsaṅkhyam anudeśaḥ', 'devadattayajñadattayoḥ' beside "
+     "'devadattaḥ yajñadattaḥ'); a commentary that repeats such a main row. 61 rows lose the "
+     "label (25 are now 'same sūtra', 36 plain 'also in'), and the count 'on one word only' "
+     "in 'Places' changes in 9 entries. The word division of the e-texts is not corrected: "
+     "'one word' now means that both e-texts write the wording as one word."),
     ("What changed (v12, 17 Dec 2026)",
      "The count in 'Places' is more complete. The search now has a second, wider pass that "
      "also starts from common wording (wording that stands in 41 to 300 sections of the "

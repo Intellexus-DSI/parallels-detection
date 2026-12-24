@@ -241,3 +241,46 @@ def test_wider_pass_adds_places_but_not_chance_sources():
     # ... and nothing below the floor becomes an entry through it, a vārttika neither
     assert len(M.layered([n1, hit("N", 9, 300, 310, 16, wide=1)])) == 1
     assert len(M.layered([n1, hit("V", 9, 300, 310, 14, wide=1)])) == 1
+
+
+def test_secondary_same_sutra_and_one_word():
+    """S. Jia, 21-22 Dec. 2026. (1) A commentary on the very sūtra that is the main row
+    repeats it: its own layer, 'secondary' by default; one that shares more than the sūtra
+    stays 'also in'. (2) A whole sūtra is never 'one word', nor is a word that the grammatical
+    text writes as two. (3) 'no' on a real parallel of an earlier return is 'secondary' where
+    the sheet offers it; 'no' with N stays; what the program wrote is not a scholar's mark."""
+    import make_sources_xlsx as M
+    import skt_labels as L
+
+    def hit(gram, sutra, s0, s1, abhi, gram_wording, m0=None, m1=None):
+        n = len(gram_wording.split())
+        return dict(gram=gram, sutra=sutra, sec=gram + sutra, abhi_syl0=s0, abhi_syl1=s1,
+                    abhi_wording=abhi, gram_wording=gram_wording, score=26.0,
+                    gram_match0=0 if m0 is None else m0, gram_match1=n if m1 is None else m1)
+    q = "namaḥsvastisvāhāsvadhālaṃvaṣaḍyogāc"
+    a = hit("A", "2.3.16", 100, 112, q, "namaḥsvastisvāhāsvadhā 'laṃvaṣaḍyogāc ca", 0, 2)
+    k = hit("K", "2.3.16", 100, 112, q, "namaḥsvastisvāhāsvadhālaṃvaṣaḍyogāc ca", 0, 1)
+    more = hit("N", "2.3.16", 96, 120, "atra " + q + " caturthī bhavati", "x y z")
+    other = hit("N", "8.3.1", 100, 112, q, "namaḥsvastisvāhāsvadhālaṃvaṣaḍyogāc ca", 0, 1)
+    assert M.whole_root(a) and not M.one_word(a)              # the sūtra: compound + ca
+    assert M.same_sutra(k, [a]) is a and not M.one_word(k, [a])
+    assert M.same_sutra(more, [a]) is None                    # shares more than the sūtra
+    assert M.same_sutra(other, [a]) is None and M.one_word(other, [a])   # under another sūtra
+    assert M.same_sutra(a, [a]) is None and M.same_sutra(k, [k]) is None  # needs an A / V main
+    assert M.places_note([a], [k]) == "2 places: A 1, K 1"
+    one = hit("A", "1.4.49", 5, 10, "īpsitatamaṃ", "kartur īpsitatamaṃ karma", 1, 2)
+    kk = hit("K", "1.4.49", 5, 10, "īpsitatamaṃ", "kartur īpsitatamaṃ karma", 1, 2)
+    assert M.one_word(one) and M.same_sutra(kk, [one]) is one and M.one_word(kk, [one])
+    assert not M.one_word(hit("A", "1.3.10", 0, 8, "yathāsaṃkhyamanudeśo",
+                              "yathāsaṅkhyam anudeśaḥ samānām", 0, 2))
+    assert M.one_word(hit("N", "3.1.7", 0, 7, "samānakartṛkayor",
+                          "karmatvāt samānakarttṛkatvācca"))
+    assert M.one_word(hit("K", "2.1.72", 0, 8, "mayūravyaṃsakādiṣu", "mayūravyaṃsakāditvāt samāsaḥ"))
+
+    new = ["Entry", "Layer", "Label (S/Q/T/N)", "Worth showing? (yes/secondary/no)", "Comment"]
+    old = ["Entry", "Layer", "Label (S/Q/T/N)", "Worth showing? (yes/no)", "Comment"]
+    assert L.worth_col(new) == L.worth_col(old) == 3
+    assert L.worth_in(new, dict(label="T", worth="no")) == "secondary"
+    assert L.worth_in(new, dict(label="N", worth="No")) == "No"
+    assert L.worth_in(new, dict(label="T", worth="yes")) == "yes"
+    assert L.worth_in(old, dict(label="T", worth="no")) == "no"
