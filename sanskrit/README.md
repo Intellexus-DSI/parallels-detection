@@ -132,6 +132,17 @@ scholar).
    read the program's own 'secondary' back as a mark. 'no' on a real parallel (S / Q / T)
    of an earlier return is carried as 'secondary'. 'One word' is claimed only where both
    e-texts write the wording as one word and it is not a whole sūtra (`one_word`).
+   A source in A or V with a score below 16 is shown with '(?)', except where the
+   Abhidharma text quotes the whole sūtra and closes it with 'iti' (`quoted_whole`; S. Jia,
+   26 Dec. 2026). Several returns of one scholar are carried in the order of the YAML; a
+   later mark on a row replaces an earlier one, and a comment that already ends with the
+   tag of an earlier return keeps it (she marked on in a file that had her earlier marks).
+   A slip of a grammatical e-text that a scholar has confirmed goes into
+   `sources: {corrections:}` of the YAML (text, sūtra, the word read, the word meant, who
+   confirmed it): the raw files stay as they came, and the search reads the corrected word
+   (`grammar_sources.corrected`; S. Jia, 27 Dec. 2026: 'kartrur' for 'kartur' in A 1.4.49).
+   A correction that meets nothing stops the search. It needs the `search` stage; the
+   books of the match stage still read the e-text as it is.
    The search has two passes. The first seeds from distinctive wording only (syllable grams
    in at most `MAX_OCC` = 40 sections); its hits make the entries. The second also seeds
    from common wording (up to `WIDE_OCC` = 300 sections) and only adds hits (`wide` = 1 in

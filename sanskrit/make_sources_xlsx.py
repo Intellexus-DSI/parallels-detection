@@ -49,7 +49,7 @@ from normalise import norm_for_match  # noqa: E402
 import skt_stock  # noqa: E402
 
 DATE = "2026-12-09"         # date of the sources search (hits folder)
-VERSION, OUT_DATE = "v13", "2026-12-24"
+VERSION, OUT_DATE = "v15", "2026-12-28"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
 HITS = os.path.join(RUN, "shanshan", f"sources_{DATE}")
 OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
@@ -71,7 +71,8 @@ SECONDARY = "secondary"
 SAME_SUTRA, ONE_WORD = "also in (same sūtra)", "also in (one word)"
 STRONG, NEW_SYL = 20.0, 6
 JOIN_OVERLAP = 0.5        # hits share >= half of the shorter Abhidharma span -> one entry
-WEAK_ROOT = 16.0          # A / V attributions below this score are shown with "(?)"
+WEAK_ROOT = 16.0          # A / V attributions below this score are shown with "(?)",
+                          # unless the whole sūtra / vārttika is quoted (quoted_whole)
 THIN_SYL = 6              # a one-word match (besides particles) needs a word this long
 SAME_WORDING = 0.8        # a wider-pass hit in an older text has "the main row's wording"
                           # when it covers this share of it
@@ -231,6 +232,27 @@ def whole_root(h):
     words = h["gram_wording"].split()
     out = words[:int(h["gram_match0"])] + words[int(h["gram_match1"]):]
     return not [w for w in out if _letters(w) and _letters(w) not in EDGE_STOP]
+
+
+def quoted_whole(h, passage):
+    """The Abhidharma passage has the whole sūtra or vārttika and closes it with 'iti':
+    'kartur īpsitatamaṃ karmeti' = A 1.4.49, 'āśaṃsāyāṃ bhūtavac ceti' = A 3.3.132,
+    'kṛtyalyuṭo bahulam iti' = A 3.3.113. That is a quotation however short the sūtra is, so
+    its low score is no reason for a '(?)' (S. Jia, 26 Dec. 2026, on A 1.4.49: 'the
+    identification of the sūtra number is correct'). Whole = SAME_WORDING of its letters in
+    one stretch of the passage, so that a slip of an e-text ('kartrur') does not count.
+    A short vārttika that agrees whole by chance and is not quoted ('pratiṣedhaḥ pūrvasya
+    ca' in '… ity asya pratiṣedhapūrvasya rūpaṃ') keeps the mark."""
+    if h["gram"] not in ("A", "V"):
+        return False
+    s, p = _letters(h.get("gram_wording", "")), _letters(passage)
+    best, at = 0.0, 0
+    for i in range(max(1, len(p) - len(s) + 1) if s else 0):
+        r = difflib.SequenceMatcher(None, s, p[i:i + len(s)], autojunk=False).ratio()
+        if r > best:
+            best, at = r, i
+    end = at + len(s)
+    return best >= SAME_WORDING and re.search(r"it[iy]|et[iy]", p[end - 2:end + 5]) is not None
 
 
 def same_sutra(h, main):
@@ -477,8 +499,9 @@ def gram_cell(h):
     return bold_words(h["gram_wording"], int(h["gram_match0"]), int(h["gram_match1"]))
 
 
-def where(h, a_text):
-    weak = " (?)" if h["gram"] in ("A", "V") and h["score"] < WEAK_ROOT else ""
+def where(h, a_text, passage=""):
+    weak = " (?)" if h["gram"] in ("A", "V") and h["score"] < WEAK_ROOT \
+        and not quoted_whole(h, passage) else ""
     if h["gram"] == "A":
         return f"A {h['sutra']}{weak}"
     if h["gram"] == "V":
@@ -523,7 +546,7 @@ def sources_sheet(wb, hits, abhi, a_text):
             first = k == 0
             put(ws, n, [e, "main", ABHI[fid][1], l0 if l0 == l1 else f"{l0}-{l1}",
                         ref, h["abhi_wording"], passage if first else "",
-                        NAME[h["gram"]], where(h, a_text), a_text.get(h["sutra"], ""),
+                        NAME[h["gram"]], where(h, a_text, passage), a_text.get(h["sutra"], ""),
                         h["lines"], gram_cell(h), h["gram_context"], h["score"]]
                 + ["", "", "", places_note(main, rest, listed) if first else ""],
                 fills=[(c, FILL_ABHI) for c in range(3, 8)]
@@ -536,7 +559,7 @@ def sources_sheet(wb, hits, abhi, a_text):
             # otherwise: set here, overwritten by her mark (skt_labels.carry)
             put(ws, n, [e, layer, "", "", "",
                         h["abhi_wording"], "", NAME[h["gram"]],
-                        where(h, a_text), a_text.get(h["sutra"], ""), h["lines"],
+                        where(h, a_text, passage), a_text.get(h["sutra"], ""), h["lines"],
                         gram_cell(h), h["gram_context"], h["score"]]
                 + ["", SECONDARY if same else ""], sub=True)
             n += 1
@@ -649,6 +672,38 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v15, 28 Dec 2026)",
+     "Sheet 'Sources'. The entries, the rows and their order are those of v13 (24 Dec) and "
+     "v14 (27 Dec), so the row numbers are the same. One correction of the e-texts: in "
+     "A 1.4.49 the e-text of the Aṣṭādhyāyī reads 'kartrur īpsitatamaṃ karma', and the "
+     "e-text of the Kāśikā has the same word in its heading of the sūtra. 'kartrur' is a "
+     "typo for 'kartur' (S. Jia, 27 Dec.). The search now reads 'kartur' in both places; "
+     "the e-text files are not changed. Three rows differ from v14. In the entry of "
+     "'kartur īpsitatamaṃ karmeti' the main row (A 1.4.49, row 156) and the Kāśikā on "
+     "A 1.4.49 (row 158) now show 'kartur īpsitatamaṃ' as shared, where they showed "
+     "'īpsitatamaṃ' alone, and 'Places' of the entry no longer counts them as 'one word "
+     "only'. ('karma' is not marked as shared, because the Sphuṭārthā writes 'karmeti'.) "
+     "Row 1281 shows the corrected sūtra in the column 'Sūtra (A)'. Nothing else in the "
+     "search changed (11,620 places found, as before). Confirmed slips of the e-texts are "
+     "kept in a list and corrected in this way; a note in the Comment column is enough to "
+     "add one."),
+    ("What changed (v14, 27 Dec 2026)",
+     "Sheet 'Sources'. The entries, the rows and their order are those of v13 (24 Dec), so "
+     "the row numbers are the same. "
+     "(1) The file has S. Jia's marks of 26 Dec. beside those of 14 Dec.: 35 rows, made in "
+     "the file of 16 Dec. (rows 128 to 162 there, rows 135 to 169 here). A comment ends with "
+     "the date of its mark. Where a comment of 26 Dec. names rows, these are the rows of the "
+     "file of 16 Dec., seven lower than here ('Rows 142 and 143' are rows 149 and 150). "
+     "28 of the 35 rows have 'no' with the label S or T and are shown as 'secondary'. Six of "
+     "them are commentaries on the entry's own sūtra, where the program had written "
+     "'secondary' already. "
+     "(2) No '(?)' after a sūtra that the Abhidharma text quotes whole and closes with "
+     "'iti', however short the sūtra is: A 1.4.49 ('kartur īpsitatamaṃ karmeti', confirmed "
+     "by S. Jia), A 3.3.132 ('āśaṃsāyāṃ bhūtavac ceti') and A 3.3.113 ('kṛtyalyuṭo bahulam "
+     "iti'). Up to v13 every source in A or V with a score below 16 had the mark, and a "
+     "sūtra of two or three words cannot reach 16. The other 13 rows keep the mark. In the "
+     "main row of A 1.4.49 the matched wording is 'īpsitatamaṃ' alone, because the e-text of "
+     "the Aṣṭādhyāyī reads 'kartrur' for 'kartur' there."),
     ("What changed (v13, 24 Dec 2026)",
      "Sheet 'Sources', after S. Jia's notes of 21 and 22 Dec. The entries, the rows and their "
      "order are those of v12; only 'Layer', column P and some 'Places' cells differ. "

@@ -309,8 +309,28 @@ def show(words):
 
 
 # ------------------------------------------------------------------ grammatical sections
+# slips of the e-texts that a scholar has confirmed, from `sources: {corrections:}` of the
+# YAML: {texts: [A, K], sutra: "1.4.49", read: "kartrur", as: "kartur", by: "..."}.  The raw
+# files stay as they came; the search and the sheet read the corrected word.
+CORRECTIONS = []
+
+
+def corrected(text_id, sutra, t):
+    """`t` with the confirmed corrections of this section: whole words only, one word for
+    one word (the word counts of the units of a section must not move)."""
+    for c in CORRECTIONS:
+        if text_id in c["texts"] and sutra == str(c["sutra"]):
+            if len(c["read"].split()) != 1 or len(c["as"].split()) != 1:
+                sys.exit(f"correction {c}: one word for one word only")
+            t, n = re.subn(rf"(?<!\w){re.escape(c['read'])}(?!\w)", c["as"], t)
+            c["found"] = c.get("found", 0) + n
+    return t
+
+
 def sec(text_id, sutra, raw, match=None, lines="", extra="", ends=()):
-    return dict(text=text_id, sutra=sutra, raw=raw, toks=tokenise(match or raw),
+    raw = corrected(text_id, sutra, raw)
+    return dict(text=text_id, sutra=sutra, raw=raw,
+                toks=tokenise(corrected(text_id, sutra, match) if match else raw),
                 lines=lines, extra=extra, ends=set(ends))
 
 
@@ -321,8 +341,9 @@ def load_A():
         m = re.search(r"\|\|\s*PS_(\d+),(\d+)\.(\d+)\s*\|\|", body)
         if not m:
             continue
-        raw = html.unescape(re.sub(r"<[^>]+>", "", body[:m.start()])).strip()
-        out.append(sec("A", f"{m.group(1)}.{m.group(2)}.{m.group(3)}", raw, resandhi(raw)))
+        sutra = f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
+        raw = corrected("A", sutra, html.unescape(re.sub(r"<[^>]+>", "", body[:m.start()])).strip())
+        out.append(sec("A", sutra, raw, resandhi(raw)))
     return out
 
 
@@ -382,6 +403,11 @@ def load_by_sutra(text_id, fname):
 def load_grammar():
     secs = load_A() + load_V() + load_units("M", "mbh_shj") + load_units("K", "kv_shj") \
         + load_by_sutra("N", "Nyasa_by_Sutra.txt") + load_by_sutra("P", "Padamanjari_by_Sutra.txt")
+    for c in CORRECTIONS:                  # a correction that meets nothing is a stale one
+        if not c.get("found"):
+            sys.exit(f"correction {c}: '{c['read']}' not found in {c['texts']} {c['sutra']}")
+        print(f"[corrections] {'/'.join(c['texts'])} {c['sutra']}: '{c['read']}' read as "
+              f"'{c['as']}' ({c.get('by', '')})", flush=True)
     for s in secs:
         s["syl"], s["tok_of"] = syllabify(s["toks"], {e + 1 for e in s["ends"]})
         s["wsyl"] = word_syllables(s["tok_of"])

@@ -284,3 +284,55 @@ def test_secondary_same_sutra_and_one_word():
     assert L.worth_in(new, dict(label="N", worth="No")) == "No"
     assert L.worth_in(new, dict(label="T", worth="yes")) == "yes"
     assert L.worth_in(old, dict(label="T", worth="no")) == "no"
+
+
+def test_short_sutra_quoted_whole_and_marks_of_a_second_return():
+    """S. Jia, 26 Dec. 2026. (1) A short sūtra that the Abhidharma text quotes whole and
+    closes with 'iti' is no doubtful source, also where an e-text has a slip ('kartrur'); a
+    partial or chance agreement keeps the '(?)'. (2) A comment the program wrote when it
+    carried an earlier return keeps its tag when it comes back with a later return."""
+    import make_sources_xlsx as M
+    import skt_labels as L
+
+    def hit(gram, sutra, gram_wording, score=15.0):
+        return dict(gram=gram, sutra=sutra, gram_wording=gram_wording, score=score)
+    a = hit("A", "1.4.49", "kartrur īpsitatamaṃ karma")
+    p = "tatra yadā kartur īpsitatamaṃ karmeti pāribhāṣikaṃ karmāśrīyate"
+    assert M.quoted_whole(a, p) and M.where(a, {}, p) == "A 1.4.49"
+    assert M.where(a, {}) == "A 1.4.49 (?)"                       # no passage: as before
+    assert M.quoted_whole(hit("A", "3.3.132", "āśaṃsāyāṃ bhūtavac ca"),
+                          "vartamānavad vā | āśaṃsāyāṃ bhūtavac ceti")
+    assert M.quoted_whole(hit("A", "3.3.113", "kṛtyalyuṭo bahulam"),
+                          "vaibhāṣikīyo 'rthaḥ kṛtyalyuṭo bahulam iti karaṇe")
+    # whole by chance, not quoted; part of a sūtra; a list of ordinals; a later text
+    v = hit("V", "1.3.58", "pratiṣedhaḥ pūrvasya ca", 14.0)
+    assert M.where(v, {}, "ity asya pratiṣedhapūrvasya rūpaṃ") == "V on A 1.3.58 (?)"
+    assert not M.quoted_whole(hit("A", "1.3.10", "yathāsaṅkhyam anudeśaḥ samānām"),
+                              "yathāsaṃkhyamanudeśo veditavyaḥ")
+    assert not M.quoted_whole(hit("A", "2.2.3", "dvitiyatṛtīyacaturthaturyāṇy anytarasyām"),
+                              "dvitīyatṛtīyacaturthadhyānacakṣuṣo hy asaty ātmīye iti")
+    assert not M.quoted_whole(hit("K", "1.4.49", "kartur īpsitatamaṃ karma"), p)
+
+    assert L.tagged("Same metaphor in logic. (14 Dec)", ("14 Dec",))
+    assert L.tagged("(marked 14 Dec)", ("14 Dec",)) and L.tagged("x (14 Dec, earlier cut)", ("14 Dec",))
+    assert not L.tagged("Rows 142 and 143 are quotations.", ("14 Dec",))
+    assert not L.tagged("(marked 14 Dec)", ())
+
+
+def test_confirmed_correction_of_an_e_text():
+    """S. Jia, 27 Dec. 2026: 'kartrur' in A 1.4.49 is a typo for 'kartur' (the Kāśikā e-text
+    has it too). A correction of the YAML changes whole words of the named sections only."""
+    import grammar_sources as G
+    old = G.CORRECTIONS
+    G.CORRECTIONS = [{"texts": ["A", "K"], "sutra": "1.4.49", "read": "kartrur", "as": "kartur"}]
+    try:
+        s = G.sec("A", "1.4.49", "kartrur īpsitatamaṃ karma")
+        assert s["raw"] == "kartur īpsitatamaṃ karma" and s["toks"][0] == "kartur"
+        k = G.sec("K", "1.4.49", "kartrur īpsitatamaṃ karma kartuḥ kriyayā", ends=(2, 4))
+        assert k["raw"].startswith("kartur ") and len(k["toks"]) == 5
+        assert G.sec("A", "1.4.50", "kartrur")["raw"] == "kartrur"          # another sūtra
+        assert G.sec("N", "1.4.49", "kartrur")["raw"] == "kartrur"          # another text
+        assert G.sec("A", "1.4.49", "akartrur")["raw"] == "akartrur"        # part of a word
+        assert G.CORRECTIONS[0]["found"] == 2
+    finally:
+        G.CORRECTIONS = old

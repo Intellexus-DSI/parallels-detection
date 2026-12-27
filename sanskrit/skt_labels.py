@@ -186,7 +186,15 @@ def far(m, c):
     return abs(a - b) if a is not None and b is not None else 0
 
 
-def carry(ret_path, tag, targets, compare_dir, only=None, suffix=""):
+def tagged(comment, tags):
+    """The comment was written by the program when it carried an earlier return ('… (14 Dec)',
+    '(marked 14 Dec)'): the scholar went on marking in a file that had her earlier marks, and
+    these come back with the later return. Such a comment keeps the tag it has."""
+    return any(re.search(r"\((?:marked )?" + re.escape(t) + r"(?:, earlier cut)?\)$", comment)
+               for t in tags)
+
+
+def carry(ret_path, tag, targets, compare_dir, only=None, suffix="", earlier=()):
     ret = load_workbook(ret_path, read_only=True)
     marks = []
     for sheet in ret.sheetnames:
@@ -251,7 +259,8 @@ def carry(ret_path, tag, targets, compare_dir, only=None, suffix=""):
             m["worth_new"] = worth_in(hdr, m)
             r[il].value = m["label"] or r[il].value
             r[iw].value = m["worth_new"] or r[iw].value
-            r[ic].value = f"{m['comment']} ({tag}{how})" if m["comment"] else f"(marked {tag}{how})"
+            r[ic].value = m["comment"] if tagged(m["comment"], earlier) else \
+                f"{m['comment']} ({tag}{how})" if m["comment"] else f"(marked {tag}{how})"
             m["place"] = f"{os.path.basename(path)} / {sheet} #{r[0].value}"
             found += 1
         wb.save(path)
@@ -286,8 +295,10 @@ def run(cfg, targets=None, only=None):
         only = ("surface", "semantic", "repeated")
     if not targets:
         sys.exit("[labels] no workbook yet: run the workbook stage first")
-    for r in cfg["labels"]["returns"]:
+    done = []                   # the returns are carried in the order given: a later mark
+    for r in cfg["labels"]["returns"]:          # on the same row replaces an earlier one
         path, tag = (r, os.path.splitext(os.path.basename(r))[0]) if isinstance(r, str) else \
             (skt_config.resolve(r["file"]), r.get("tag") or os.path.basename(r["file"]))
         carry(path, tag, targets, os.path.join(cfg["root"], "compare"), only=only,
-              suffix="_sources" if only == ("sources",) else "")
+              suffix="_sources" if only == ("sources",) else "", earlier=tuple(done))
+        done.append(tag)

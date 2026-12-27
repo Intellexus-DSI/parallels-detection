@@ -34,12 +34,23 @@ labels:
   returns:      # her marks are on the 'Sources' sheet: carried by the sources stage
     - {file: "data:scholar_returns_2026-12-15/Grammar_x_Abhidharma_parallels_v5_2026-12-14_SSJ (Shanshan 2026-12-14, converted from Numbers).xlsx",
        tag: "14 Dec"}
+    # her file of 16 Dec with marks on rows 128-162 of 'Sources' (the marks of 14 Dec are in
+    # it too, as the program carried them: their comments keep the tag they have)
+    - {file: "data:scholar_returns_2026-12-15/Grammar_x_Abhidharma_parallels_2026-12-26_sources (Shanshan 2026-12-26, converted from Numbers).xlsx",
+       tag: "26 Dec"}
 sources:
   # the Abhidharma texts searched against the six grammatical texts cut by sūtra
   # (Aṣṭādhyāyī, Vārttika, Mahābhāṣya, Kāśikā, Nyāsa, Padamañjarī), S. Jia 2 Dec 2026
   sections: "data:shanshan_texts_2026-10-20/raw/by_sutra_2026-12-02"
   book: Grammar_x_Abhidharma_parallels
-  date: "2026-12-24"      # the sources file alone was rebuilt (S. Jia, 16 Dec.: 'Places',
+  # slips of the e-texts that a scholar has confirmed.  The raw files stay as they came; the
+  # search and the 'Sources' sheet read the corrected word (one word for one word).
+  corrections:
+    - {texts: [A, K], sutra: "1.4.49", read: "kartrur", as: "kartur", by: "S. Jia, 27 Dec. 2026"}
+  date: "2026-12-28"      # the sources file alone was rebuilt (S. Jia, 16 Dec.: 'Places',
                           # 'also in (one word)'; 17 Dec.: the wider pass of the search;
-                          # 22 Dec.: 'secondary' in column P, 'also in (same sūtra)');
+                          # 22 Dec.: 'secondary' in column P, 'also in (same sūtra)';
+                          # 26 Dec.: her marks of 26 Dec., no '(?)' on a sūtra quoted whole;
+                          # not dated 26 Dec.: her own returned file has that date in its name;
+                          # 27 Dec.: 'kartrur' corrected, the file of 27 Dec. was sent already);
                           # the books it is built on are of 15 Dec.

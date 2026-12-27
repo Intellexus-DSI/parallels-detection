@@ -141,7 +141,9 @@ def stage_sources(cfg, sub=None):
     """`sources` = search + workbook; `sources:workbook` rebuilds the workbook from the hits
     of the last search (a change of the sheet only: no ~10 min search). `sources: {date:}`
     in the YAML dates the sources file apart from the books it is built on, so that a file
-    already sent is not overwritten."""
+    already sent is not overwritten. `sources: {corrections:}` lists slips of the grammatical
+    e-texts that a scholar has confirmed; the search reads the corrected word (they take
+    effect with `search`, not with `sources:workbook` alone)."""
     sc = cfg.get("sources")
     if not sc:
         print("[sources] no `sources:` block in the YAML: nothing to do", flush=True)
@@ -152,6 +154,7 @@ def stage_sources(cfg, sub=None):
     import skt_workbook
     gs.RAW = skt_config.resolve(sc["sections"])
     gs.EMB = os.path.join(cfg["root"], "match", "emb")
+    gs.CORRECTIONS = [dict(c) for c in sc.get("corrections") or []]
     hits = os.path.join(cfg["root"], "sources")
     if not sub or "search" in sub:
         sys.argv = ["grammar_sources.py", "--out", hits]
