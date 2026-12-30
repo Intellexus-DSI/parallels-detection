@@ -336,3 +336,31 @@ def test_confirmed_correction_of_an_e_text():
         assert G.CORRECTIONS[0]["found"] == 2
     finally:
         G.CORRECTIONS = old
+
+
+def test_weak_rows_and_short_pairs_are_set_apart():
+    """H. Isaacson's comments of 29 Dec. 2026 on J x R 'Semantic rows': a row below 0.72 or
+    with a side under 13 syllables goes to 'Weaker rows' (6 of his 9 'not a parallel' rows);
+    the row he called really good, and S. Jia's one real semantic row of Nov. (a side of
+    exactly 13 syllables), stay."""
+    import skt_config
+    import skt_labels
+    import skt_workbook as W
+    W.CFG = dict(skt_config.DEFAULTS["workbook"])
+    good = dict(sim=0.761, at="prakāśasya prakāśatvaṃ nāropyaṃ rūpam eva tat / nīlasyāpi na "
+                "nīlatvam āropyaṃ rūpam eva tat",
+                bt="prakāśasya hi prakāśa eva nijaṃ rūpamiti na tattasya viplavopanītaṃ")
+    assert W.weak_why(good) == ""
+    low = dict(good, sim=0.653)                                    # his row 22
+    assert W.weak_why(low) == "similarity below 0.72"
+    short = dict(sim=0.766, at="bhūtārtho dvayavivekaḥ",            # his row 14
+                 bt="asati dvaye dvayapratibhāsā bhrāntirasti")
+    assert W.weak_why(short) == "a side of 8 syllables"
+    both = dict(sim=0.712, at="atha sāmānyeneti vikalpya", bt=good["bt"])    # his row 21
+    assert W.weak_why(both) == "similarity below 0.72; a side of 10 syllables"
+    edge = dict(sim=0.72, at="… " + "ka " * 13, bt=good["bt"])     # 0.72 and 13 are kept
+    assert W.weak_why(edge) == ""
+    W.CFG.update(weak_sim=None, weak_syl=None)                     # switched off
+    assert W.weak_why(both) == "" and not W.weak_on()
+    # marks on the new sheets are carried like those on 'Semantic rows'
+    assert skt_labels.family("Weaker rows") == skt_labels.family("Short pairs") == "semantic"

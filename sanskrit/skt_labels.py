@@ -46,7 +46,8 @@ LETTERS = re.compile(r"[^a-zāīūṛṝḷḹṃḥṅñṭḍṇśṣ]")
 LAB, WORTH, COM = "Label (S/Q/T/N)", "Worth showing?", "Comment"   # WORTH: start of the header
 SECONDARY, SAME_SUTRA = "secondary", "also in (same sūtra)"
 SURFACE = ("Shared wording", "Short overlaps", "Stock formulas")
-SEMANTIC = ("Semantic rows", "Shared vocabulary", "Semantic pairs", "Weaker pairs (mutual best)")
+SEMANTIC = ("Semantic rows", "Weaker rows", "Shared vocabulary", "Semantic pairs", "Short pairs",
+            "Weaker pairs (mutual best)")
 REPEATED = ("Repeated wording",)
 SOURCES = ("Sources",)
 MIN_CONTAIN = 12        # letters: shorter texts are not matched by containment

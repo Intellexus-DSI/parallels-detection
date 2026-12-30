@@ -50,6 +50,15 @@ DEFAULTS = dict(
         pair_sim=0.75,           # Semantic pairs: 'strong' tier
         pair_sim_low=0.72,       # ... and the lowest similarity shown
         mutual_low=None,         # weaker mutual-best pairs (None: sheet left out)
+        weak_sim=0.72,           # a zone row under this similarity (the zone step admits rows
+                                 # below the detection threshold) goes to 'Weaker rows' ...
+        weak_syl=13,             # ... and so does a row with a side shorter than this; a single
+                                 # pair with such a side goes to 'Short pairs'.  Marks of H.
+                                 # Isaacson (15 and 29 Dec. 2026), S. Jia and Y. Qu (Nov.) on
+                                 # the rows of the 15 Dec. files: of 15 rows marked good / S
+                                 # none is of this kind, of 28 marked not good / T / N 16 are.
+                                 # Thin margins (weakest good row 0.722, shortest good side
+                                 # 13), so the rows are set apart, not dropped.  None: off.
         short_labels=True,       # label columns on Short overlaps too
         books=None,              # None: one workbook for the whole set
     ),

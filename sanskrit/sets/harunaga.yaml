@@ -4,7 +4,7 @@
 title: "Jñānaśrīmitra and Ratnākaraśānti"
 raw: harunaga_texts_2026-11-10/raw
 out: skt_unified_2026-12-15/harunaga
-date: "2026-12-15"
+date: "2026-12-30"
 reader: lines
 texts:
   JSS: {key: j_sakarasiddhi,         file: J_Sa_ka_rasiddhi_IAST.txt,           title: "Sākārasiddhi (Jñānaśrīmitra)"}
@@ -22,7 +22,12 @@ workbook:
   notes:
     - ["Units", "Following Harunaga Isaacson's comments of 15 Dec.: a matched unit is now the whole sentence. Until now prose was matched in pieces of at most 25 syllables, which cut a sentence in two ('apūrvotpattis tu na virudhyate | kevalaṃ …', row 27) and joined the leftover word to the next sentence ('bhrāntiḥ | tato 'sti …', row 1). His comments are carried into this file (comment '(15 Dec)'; 'earlier cut' where the row then showed only part of the sentence)."]
     - ["Closest both ways", "New column in 'Semantic rows' and 'Semantic pairs': each unit is the other's closest unit in the whole of the other text. On the earlier units this held for the two rows he found good (3 and 25), for the one he found interesting (6), and for one of the nine others. With whole sentences rows 25 and 6 are single pairs (they lie in no zone now) and are marked 'yes'; row 3 is still a row but no longer marked, row 8 is. Three of the rows he found not good (1, 24, 28) are no longer made, and rows 4, 5 and 27 are no longer rows. A hint for where to look first, on few marks."]
+    - ["Weaker rows", "30 Dec.: following Harunaga Isaacson's comments of 29 Dec. on 'Semantic rows'. A row whose similarity is below 0.72, or with a side shorter than 13 syllables, is now on the sheet 'Weaker rows', and a single pair with such a short side on 'Short pairs'. The same rule applies to every set of Sanskrit texts. Row numbers on 'Semantic rows' and 'Semantic pairs' differ from the file of 15 Dec.; marks are carried over by wording, wherever the row now stands."]
 labels:
   returns:
     - {file: "data:scholar_returns_2026-12-15/JR_parallels_2026-11-30_some_comments_from_HI (Haru 2026-12-15).xlsx",
        tag: "15 Dec"}
+    # his file of 15 Dec with seven more comments on 'Semantic rows' (those of 15 Dec are in
+    # it too, as the program carried them: their comments keep the tag they have)
+    - {file: "data:scholar_returns_2026-12-15/JR_parallels_2026-12-15_added_comments_HI_2026-12-29 (Haru 2026-12-29).xlsx",
+       tag: "29 Dec"}

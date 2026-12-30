@@ -49,7 +49,7 @@ from normalise import norm_for_match  # noqa: E402
 import skt_stock  # noqa: E402
 
 DATE = "2026-12-09"         # date of the sources search (hits folder)
-VERSION, OUT_DATE = "v15", "2026-12-28"
+VERSION, OUT_DATE = "v16", "2026-12-30"
 SRC = os.path.join(RUN, "deliverables", "Grammar_x_Abhidharma_parallels_v4_2026-12-01.xlsx")
 HITS = os.path.join(RUN, "shanshan", f"sources_{DATE}")
 OUT = os.path.join(RUN, "deliverables", f"Grammar_x_Abhidharma_parallels_{VERSION}_{OUT_DATE}.xlsx")
@@ -672,6 +672,13 @@ def semantic_pairs_sheet(wb, src):
 
 
 ABOUT_NEW = [
+    ("What changed (v16, 30 Dec 2026)",
+     "Sheet 'Sources' is as in v15: the entries, the rows and their order are those of the "
+     "files of 24 and 27 Dec. The sheets of similar content changed, in every set of "
+     "Sanskrit texts alike: a row of 'Semantic rows' whose similarity is below 0.72, or "
+     "with a side shorter than 13 syllables, is now on a sheet of its own, 'Weaker rows', "
+     "and a single pair with such a short side is on 'Short pairs' (see 'Sheets' below). "
+     "Nothing is removed."),
     ("What changed (v15, 28 Dec 2026)",
      "Sheet 'Sources'. The entries, the rows and their order are those of v13 (24 Dec) and "
      "v14 (27 Dec), so the row numbers are the same. One correction of the e-texts: in "
@@ -931,10 +938,12 @@ def main():
     kept = sources_sheet(wb, hits, load_abhi(), a_text)
     copy_sheet(wb, src["Shared wording"], drop_labels=True)
     for t in ("Short overlaps", "Stock formulas", "Semantic zones", "Semantic rows",
-              "Shared vocabulary"):
+              "Weaker rows", "Shared vocabulary"):
         if t in src.sheetnames:
             copy_sheet(wb, src[t])
     ng, npairs = semantic_pairs_sheet(wb, src["Semantic pairs"])
+    if "Short pairs" in src.sheetnames:
+        copy_sheet(wb, src["Short pairs"])
     wb.save(a.out)
     first = defaultdict(int)
     for _, _, main, _ in kept:

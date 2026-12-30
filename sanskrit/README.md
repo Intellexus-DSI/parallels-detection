@@ -103,7 +103,13 @@ scholar).
    earliest place heads it), Semantic zones / rows, Shared vocabulary, Semantic pairs,
    Weaker pairs (mutual best, with `mutual_low`). Semantic rows and Semantic pairs carry
    'Closest both ways' (each unit is the other's closest in the whole of the other text:
-   the rows to look at first, H. Isaacson's comments of 15 Dec. 2026). 'Matched wording' is trimmed to exactly
+   the rows to look at first, H. Isaacson's comments of 15 Dec. 2026). A zone row whose
+   similarity is below `weak_sim` (0.72) or with a side under `weak_syl` (13) syllables is set
+   apart in 'Weaker rows', a single pair with such a side in 'Short pairs' (H. Isaacson's
+   comments of 29 Dec. 2026; on the scholars' marks of Nov.-Dec. none of 15 good rows is of
+   this kind and 16 of 28 rejected ones are; the limit is on the similarity of the row as
+   shown, never on the zone step, which builds good rows from weaker single sentences).
+   'Matched wording' is trimmed to exactly
    agreeing syllables (`wording_trim.py`, S. Jia's notes of 5/8 Dec.); scores are untrimmed.
    Notes for one delivery ("This version") are `workbook.notes` in the YAML.
 4. **labels** (`skt_labels.py`): marks in a returned workbook (any earlier version) are found

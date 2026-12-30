@@ -4,7 +4,7 @@
 title: "Grammatical and Abhidharma texts"
 raw: shanshan_texts_2026-10-20/raw
 out: skt_unified_2026-12-15/shanshan
-date: "2026-12-15"
+date: "2026-12-30"
 texts:
   KV:   {key: kv_shj,   file: KV_kasika.txt,          reader: kv,   group: G, title: "Kāśikāvṛtti"}
   MBh:  {key: mbh_shj,  file: MBh_mahabhashya.txt,    reader: mbh,  group: G, title: "Mahābhāṣya"}
@@ -24,6 +24,8 @@ workbook:
   pair_sim: 0.80
   pair_sim_low: 0.80
   mutual_low: 0.72
+  notes:
+    - ["Weaker rows", "30 Dec.: following Harunaga Isaacson's comments of 29 Dec. on 'Semantic rows'. A row whose similarity is below 0.72, or with a side shorter than 13 syllables, is now on the sheet 'Weaker rows', and a single pair with such a short side on 'Short pairs'. The same rule applies to every set of Sanskrit texts. Row numbers on 'Semantic rows' and 'Semantic pairs' differ from the file of 15 Dec.; marks are carried over by wording, wherever the row now stands."]
   books:
     - {file: Grammar_parallels, title: "Grammatical texts: parallels", groups: [G, G],
        short_overlaps: false}                      # ~94k short overlaps (Goody 2026-12-01)
@@ -47,10 +49,11 @@ sources:
   # search and the 'Sources' sheet read the corrected word (one word for one word).
   corrections:
     - {texts: [A, K], sutra: "1.4.49", read: "kartrur", as: "kartur", by: "S. Jia, 27 Dec. 2026"}
-  date: "2026-12-28"      # the sources file alone was rebuilt (S. Jia, 16 Dec.: 'Places',
+  date: "2026-12-30"      # until 28 Dec. the sources file alone was rebuilt (S. Jia, 16 Dec.: 'Places',
                           # 'also in (one word)'; 17 Dec.: the wider pass of the search;
                           # 22 Dec.: 'secondary' in column P, 'also in (same sūtra)';
                           # 26 Dec.: her marks of 26 Dec., no '(?)' on a sūtra quoted whole;
                           # not dated 26 Dec.: her own returned file has that date in its name;
                           # 27 Dec.: 'kartrur' corrected, the file of 27 Dec. was sent already);
-                          # the books it is built on are of 15 Dec.
+                          # the books it was built on were those of 15 Dec.;
+                          # 30 Dec.: books and sources file rebuilt together ('Weaker rows')
